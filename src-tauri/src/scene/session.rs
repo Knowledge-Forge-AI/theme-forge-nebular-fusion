@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use super::io::{display_name, get_parent_identity};
 use super::protocol_dto::{
     SceneCompiledPreview, SceneDiagnosticDto, SceneDraftResponse, SceneExpected, SceneMetricsDto,
-    ScenePlanResponse, SceneReceiptDto, SceneStatusResponse,
+    ScenePlanResponse, SceneRasterPreview, SceneReceiptDto, SceneStatusResponse,
 };
 use super::types::{
     SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneEditOperation, SceneElement,
@@ -99,6 +99,8 @@ pub struct SceneSession {
     pub disposed: bool,
     pub validated_json: Option<String>,
     pub compiled_svg: Option<String>,
+    pub raster_preview: Option<SceneRasterPreview>,
+    pub compact_paths: bool,
     pub compiled_svg_digest: Option<String>,
     pub receipt: Option<SceneReceiptDto>,
     pub metrics: Option<SceneMetricsDto>,
@@ -160,6 +162,8 @@ impl SceneSession {
             disposed: false,
             validated_json: None,
             compiled_svg: None,
+            raster_preview: None,
+            compact_paths: false,
             compiled_svg_digest: None,
             receipt: None,
             metrics: None,
@@ -289,6 +293,7 @@ impl SceneSession {
         self.retained_export_plan = None;
         self.validated_json = None;
         self.compiled_svg = None;
+        self.raster_preview = None;
         self.compiled_svg_digest = None;
         self.receipt = None;
         self.metrics = None;
@@ -346,7 +351,8 @@ impl SceneSession {
             &self.metrics,
         ) {
             Some(SceneCompiledPreview {
-                svg: svg.clone(),
+                svg: self.raster_preview.is_none().then(|| svg.clone()),
+                raster_preview: self.raster_preview.clone(),
                 svg_digest: svg_digest.clone(),
                 receipt: receipt.clone(),
                 metrics: metrics.clone(),
@@ -388,6 +394,9 @@ impl SceneSession {
         // Transactional execution: mutate a clone, only swap on complete success
         let mut tentative = self.current_scene.clone();
 
+        let replace_scene = operations
+            .iter()
+            .any(|operation| matches!(operation, SceneEditOperation::ReplaceScene { .. }));
         for op in operations {
             match op {
                 SceneEditOperation::SetArtboard { artboard } => {
@@ -470,6 +479,9 @@ impl SceneSession {
         }
         self.next_revision()?;
         self.current_scene = tentative;
+        if replace_scene {
+            self.compact_paths = false;
+        }
         self.dirty = true;
         self.invalidate_evidence();
         self.update_canonical()?;

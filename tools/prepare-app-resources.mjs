@@ -14,6 +14,7 @@ import { verifyPairedV2AdapterDirectory } from "./paired-v2-adapter-prepare.mjs"
 import { prepareScenePayload, sceneBinding, validateStructuredSceneBinding } from "./scene-prepare.mjs";
 import { generateReleaseNotices } from "./release-notices.mjs";
 import { loadBuildInputs, validateBuildInputs } from "./build-inputs.mjs";
+import { FRAMED_SCENE_BINDING, prepareFramedScenePayload, verifyFramedScenePayload } from "./framed-scene-prepare.mjs";
 import { canonical, identity, inventoryTree, digest } from "./candidate-provenance.mjs";
 
 // Preview members are opened before leaf metadata is trusted.  O_NONBLOCK is
@@ -537,6 +538,7 @@ export function resolveRuntimeNodePaths(authority) {
  * @param {string} params.targetTriple
  * @param {SidecarManifest} params.sidecarManifest
  * @param {SceneReceipt} params.sceneReceipt
+ * @param {string} [params.framedScenePayloadDir]
  * @param {string} params.packagedRuntimeNodePath
  * @param {string} params.loomPayloadDir
  * @param {string} [params.stagedExternalBinPath]
@@ -549,6 +551,7 @@ export async function assembleSourceBuildPins({
   targetTriple,
   sidecarManifest,
   sceneReceipt,
+  framedScenePayloadDir,
   packagedRuntimeNodePath,
   loomPayloadDir,
   stagedExternalBinPath,
@@ -567,6 +570,11 @@ export async function assembleSourceBuildPins({
   if (!sceneReceipt || typeof sceneReceipt !== "object" || Array.isArray(sceneReceipt) || !sceneReceipt.node) {
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] source-only preparation requires a complete Scene receipt");
   }
+  const framedScene = sceneReceipt.schema === FRAMED_SCENE_BINDING;
+  if (framedScene) {
+    // Authenticate and persist the same receipt snapshot across asynchronous filesystem checks.
+    sceneReceipt = structuredClone(sceneReceipt);
+  }
   if (sceneReceipt.node.sha256 !== sidecarManifest.runtime.sha256 || sceneReceipt.node.bytes !== sidecarManifest.runtime.size) {
     throw new Error(`[SOURCE_BUILD_PIN_INVARIANT_FAIL] scene.node runtime pin (${sceneReceipt.node.sha256}, ${sceneReceipt.node.bytes}B) does not match sidecarManifest runtime (${sidecarManifest.runtime.sha256}, ${sidecarManifest.runtime.size}B)`);
   }
@@ -575,7 +583,17 @@ export async function assembleSourceBuildPins({
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] source candidate must be a SHA-256 identity");
   }
   try {
-    validateStructuredSceneBinding(sceneReceipt, { sourceCandidate });
+    if (framedScene) {
+      if (!framedScenePayloadDir) {
+        throw new Error("Framed Scene payload directory is required");
+      }
+      await verifyFramedScenePayload(framedScenePayloadDir, sceneReceipt, sourceCandidate);
+    } else {
+      if (framedScenePayloadDir !== undefined) {
+        throw new Error("Stock Scene receipt cannot carry a framed payload directory");
+      }
+      validateStructuredSceneBinding(sceneReceipt, { sourceCandidate });
+    }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`[SOURCE_BUILD_PIN_INVARIANT_FAIL] ${detail}`);
@@ -588,7 +606,7 @@ export async function assembleSourceBuildPins({
     "sha256", "bytes", "sourceTreeDigest", "sourceIdentity", "runtime", "node", "adapterSha256",
     "files", "inventory", "fileCount",
   ]);
-  if (Object.keys(sceneReceipt).some((field) => !sceneReceiptFields.has(field))) {
+  if (!framedScene && Object.keys(sceneReceipt).some((field) => !sceneReceiptFields.has(field))) {
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] Scene receipt contains a non-whitelisted persisted field");
   }
   const validatedSceneReceipt = /** @type {ValidatedSceneReceipt} */ (/** @type {unknown} */ (sceneReceipt));
@@ -605,7 +623,7 @@ export async function assembleSourceBuildPins({
     bytes: file.bytes,
     sha256: file.sha256,
   }));
-  const scenePin = {
+  const scenePin = framedScene ? sceneReceipt : {
     schema: validatedSceneReceipt.schema,
     engineSchema: validatedSceneReceipt.engineSchema,
     capability: validatedSceneReceipt.capability,
@@ -744,8 +762,15 @@ export async function prepareAppResources(options = {}) {
     receipts.pairedV2Adapter = await verifyPairedV2AdapterDirectory(
       join(studioRoot, "src-tauri", "solar-sail-adapter"),
     );
-    const sceneReceipt = await doPrepareScene({ studioRoot, burstRoot: authority.roots.burst,
-      node: packagedRuntimeNodePath, destination: join(studioRoot, "src-tauri/scene-payload"), sourceIdentity: authority.inputs.source.identity });
+    const sceneDestination = join(studioRoot, "src-tauri/scene-payload");
+    const framedScene = validatedAuthority.framedScene;
+    const sceneReceipt = framedScene
+      ? await prepareFramedScenePayload({
+        inputsRoot: framedScene.root, manifest: framedScene.manifest, expectedSha256: framedScene.manifestSha256,
+        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: validatedAuthority.claims.sourceCandidate,
+      })
+      : await doPrepareScene({ studioRoot, burstRoot: authority.roots.burst,
+        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: authority.inputs.source.identity });
     receipts.scene = sceneReceipt;
 
     const sidecarManifest = JSON.parse(readFileSync(join(studioRoot, "src-tauri/sidecar-payload/manifest.json"), "utf8"));
@@ -756,6 +781,7 @@ export async function prepareAppResources(options = {}) {
       targetTriple: authority.target.triple,
       sidecarManifest,
       sceneReceipt,
+      ...(framedScene && { framedScenePayloadDir: sceneDestination }),
       packagedRuntimeNodePath,
       loomPayloadDir: join(studioRoot, "src-tauri/loom-payload"),
       stagedExternalBinPath: stagedExternalBin,

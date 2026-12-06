@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { digest, identity, inventoryTree, validateSourceCandidate } from "./candidate-provenance.mjs";
 import { targetForTriple, CANDIDATE_VERSION } from "./platform-targets.mjs";
 import { isBuildEnvironmentKey, buildSettingsClaims, validateBuildSettings } from "./build-settings.mjs";
+import { readFramedSceneManifest } from "./framed-scene-prepare.mjs";
 
 /** @typedef {Record<string, unknown>} JsonRecord */
 /** @typedef {"burst" | "loom" | "solar"} ComponentName */
@@ -14,12 +15,14 @@ import { isBuildEnvironmentKey, buildSettingsClaims, validateBuildSettings } fro
 /** @typedef {JsonRecord & { identity?: string, cargo?: { content: string, identity: string, locators: Array<{ path: string, identity: string }> } | null, environment?: JsonRecord, claims?: unknown }} BuildSettings */
 /** @typedef {JsonRecord & { frontendModules?: string, previewModules?: string, cargoConfig?: string, cargoHome?: string, npmCache?: string, cwd?: string }} BuildExecution */
 /** @typedef {JsonRecord & { schema: "nebular-source-candidate-v1", identity: string, version: string, composition: string, locks: { cargo: string, frontend: string }, components: { burst: string, loom: string, solar: string }, recipe: string, resourcePlans: Record<string, JsonRecord & { resources: string[], externalBin: string[] }> }} SourceCandidate */
-/** @typedef {JsonRecord & { schema: "nebular-build-inputs-v1", sourceRoot: string, source: SourceCandidate, target: string, mode: "portable-source" | "nix-source", components: Record<ComponentName, ComponentInput>, toolchains: Record<ToolchainName, ToolchainRecord>, settings: BuildSettings, execution?: BuildExecution, dependencies?: Record<string, string>, embeddedRuntime?: { path: string, identity: string } }} BuildInputs */
-/** @typedef {JsonRecord & { schema: string, sourceCandidate: string, target: string, mode: string, components: Record<string, ComponentClaim>, toolchains: Record<string, string>, settings: JsonRecord & ReturnType<typeof buildSettingsClaims>, embeddedRuntime?: string }} BuildClaims */
+/** @typedef {{ schema: "nebular-framed-scene-build-input-v1", root: string, manifest: string, manifestSha256: string, coreArchiveSha256: string }} FramedSceneInput */
+/** @typedef {{ manifestSha256: string, coreArchiveSha256: string }} FramedSceneClaim */
+/** @typedef {JsonRecord & { schema: "nebular-build-inputs-v1", sourceRoot: string, source: SourceCandidate, target: string, mode: "portable-source" | "nix-source", components: Record<ComponentName, ComponentInput>, toolchains: Record<ToolchainName, ToolchainRecord>, settings: BuildSettings, execution?: BuildExecution, dependencies?: Record<string, string>, embeddedRuntime?: { path: string, identity: string }, framedScene?: FramedSceneInput }} BuildInputs */
+/** @typedef {JsonRecord & { schema: string, sourceCandidate: string, target: string, mode: string, components: Record<string, ComponentClaim>, toolchains: Record<string, string>, settings: JsonRecord & ReturnType<typeof buildSettingsClaims>, embeddedRuntime?: string, framedScene?: FramedSceneClaim }} BuildClaims */
 /** @typedef {{ path: string, replacement: string, directory?: boolean }} PathRemap */
 /** @typedef {{ authority: ValidatedBuildInputs, forbiddenPrefixes: string[], cargoRemaps: PathRemap[] }} SourceBuildPolicy */
 /** @typedef {{ system: "aarch64-darwin" | "aarch64-linux" | "x86_64-linux", triple: "aarch64-apple-darwin" | "aarch64-unknown-linux-gnu" | "x86_64-unknown-linux-gnu", os: "darwin" | "linux", cpu: "arm64" | "x64", addon: "darwin-arm64" | "linux-arm64-gnu" | "linux-x64-gnu", format: "app.tar.gz" | "tar.gz" }} PlatformTarget */
-/** @typedef {{ inputs: BuildInputs, claims: BuildClaims, identity: string, roots: Record<string, string>, tools: Record<string, string>, target: PlatformTarget }} ValidatedBuildInputs */
+/** @typedef {{ inputs: BuildInputs, claims: BuildClaims, identity: string, roots: Record<string, string>, tools: Record<string, string>, target: PlatformTarget, framedScene?: { root: string, manifestPath: string, manifest: Uint8Array, manifestSha256: string } }} ValidatedBuildInputs */
 
 export { isBuildEnvironmentKey };
 
@@ -101,6 +104,16 @@ export function buildInputClaims(inputs) {
     if (!sha(authority.embeddedRuntime.identity)) fail("embeddedRuntime identity required");
     claims.embeddedRuntime = authority.embeddedRuntime.identity;
   }
+  if (Object.hasOwn(inputs, "framedScene")) {
+    const scene = authority.framedScene;
+    const keys = ["schema", "root", "manifest", "manifestSha256", "coreArchiveSha256"];
+    if (!isRecord(scene) || Object.keys(scene).length !== keys.length
+        || !keys.every(key => Object.hasOwn(scene, key))
+        || scene.schema !== "nebular-framed-scene-build-input-v1"
+        || !sha(scene.manifestSha256) || !sha(scene.coreArchiveSha256)) fail("framed Scene input authority refused");
+    if (locator(scene.root) === "/" || locator(scene.manifest) === "/") fail("framed Scene locator cannot be the filesystem root");
+    claims.framedScene = { manifestSha256: scene.manifestSha256, coreArchiveSha256: scene.coreArchiveSha256 };
+  }
   return claims;
 }
 
@@ -115,6 +128,15 @@ export async function loadBuildInputs(path) {
 export async function validateBuildInputs(inputs) {
   const authority = /** @type {BuildInputs} */ (inputs);
   const claims = buildInputClaims(authority);
+  const projectedScene = authority.framedScene && claims.framedScene
+    ? { ...claims.framedScene, root: locator(authority.framedScene.root), manifestPath: locator(authority.framedScene.manifest) }
+    : undefined;
+  const framedScene = projectedScene && {
+    ...projectedScene,
+    manifest: await readFramedSceneManifest(projectedScene.manifestPath, {
+      ...projectedScene, sourceIdentity: claims.sourceCandidate, target: claims.target,
+    }),
+  };
   await validateBuildSettings(authority.settings, authority.execution);
   /** @type {Record<string, string>} */
   const roots = {};
@@ -153,7 +175,8 @@ export async function validateBuildInputs(inputs) {
       if ((await inventoryTree(/** @type {string} */ (root))).identity !== dependencyIdentity) fail(`${key} dependency inventory mismatch`);
     } else if (authority.dependencies?.[key]) fail(`${key} dependency locator missing`);
   }
-  return { inputs: authority, claims, identity: identity(claims), roots, tools, target: targetForTriple(authority.target) };
+  return { inputs: authority, claims, identity: identity(claims), roots, tools,
+    target: targetForTriple(claims.target), ...(framedScene && { framedScene }) };
 }
 
 /** @param {string} root @param {SourceCandidate} source @returns {Promise<JsonRecord>} */
@@ -190,6 +213,10 @@ export async function sourceBuildPathPolicy(inputs) {
     return result;
   }
   await spellings(inputAuthority.sourceRoot);
+  if (authority.framedScene) {
+    await spellings(authority.framedScene.root);
+    await spellings(authority.framedScene.manifestPath);
+  }
   for (const name of COMPONENTS) {
     const c = inputAuthority.components[name];
     await spellings(c.root);

@@ -1,0 +1,329 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::io::MAX_REVIEWED_SVG_BYTES;
+use super::protocol_dto::{
+    SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
+};
+use super::runner::SceneSubprocessResponse;
+use super::types::VectorScene;
+use crate::sidecar::scene_artifact::SceneWireProtocol;
+
+const HEADER_LIMIT: usize = 65_536;
+const SCENE_LIMIT: usize = 8 * 1024 * 1024;
+const PREVIEW_LIMIT: usize = 4 * 1024 * 1024;
+const FRAME_LIMIT: usize = 32 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Field {
+    length: usize,
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Preview {
+    mime: String,
+    width: u32,
+    height: u32,
+    sha256: String,
+    svg_digest: String,
+    renderer_build_digest: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Header {
+    version: u8,
+    action: String,
+    status: String,
+    valid: bool,
+    diagnostics: Vec<SceneDiagnosticDto>,
+    receipt: Option<SceneReceiptDto>,
+    metrics: Option<SceneMetricsDto>,
+    classification: Option<String>,
+    #[serde(default)]
+    reason_codes: Vec<String>,
+    #[serde(default)]
+    normalizations: Vec<String>,
+    #[serde(default)]
+    reviewed_compact: bool,
+    preview: Option<Preview>,
+    canonical_scene: Field,
+    svg: Field,
+    preview_png: Field,
+}
+
+fn take_field<'a>(
+    body: &'a [u8],
+    field: &Field,
+    limit: usize,
+) -> Result<(&'a [u8], &'a [u8]), &'static str> {
+    if field.length > limit {
+        return Err("FRAME_FIELD_LIMIT");
+    }
+    let (data, remainder) = body.split_at_checked(field.length).ok_or("FRAME_BODY")?;
+    if format!("{:x}", Sha256::digest(data)) != field.sha256 {
+        return Err("FRAME_DIGEST");
+    }
+    Ok((data, remainder))
+}
+
+fn optional_text(bytes: &[u8]) -> Result<Option<String>, &'static str> {
+    if bytes.is_empty() {
+        Ok(None)
+    } else {
+        std::str::from_utf8(bytes)
+            .map(|text| Some(text.to_owned()))
+            .map_err(|_| "FRAME_UTF8")
+    }
+}
+
+pub(super) fn decode(frame: &[u8]) -> Result<SceneSubprocessResponse, &'static str> {
+    if frame.len() > FRAME_LIMIT {
+        return Err("FRAME_LIMIT");
+    }
+    let (prefix, body) = frame.split_at_checked(4).ok_or("FRAME_PREFIX")?;
+    let header_len = u32::from_be_bytes(prefix.try_into().map_err(|_| "FRAME_PREFIX")?) as usize;
+    if !(1..=HEADER_LIMIT).contains(&header_len) {
+        return Err("FRAME_HEADER_LIMIT");
+    }
+    let (encoded_header, body) = body.split_at_checked(header_len).ok_or("FRAME_HEADER")?;
+    let header: Header = serde_json::from_slice(encoded_header).map_err(|_| "FRAME_HEADER")?;
+    if header.version != 1 {
+        return Err("FRAME_VERSION");
+    }
+    if !matches!(
+        header.action.as_str(),
+        "import_svg" | "compile" | "canonicalize"
+    ) {
+        return Err("FRAME_ACTION");
+    }
+    let (scene, body) = take_field(body, &header.canonical_scene, SCENE_LIMIT)?;
+    let (svg, body) = take_field(body, &header.svg, MAX_REVIEWED_SVG_BYTES)?;
+    let (png, body) = take_field(body, &header.preview_png, PREVIEW_LIMIT)?;
+    if !body.is_empty() {
+        return Err("FRAME_TRAILING");
+    }
+    let raster_preview = match (header.preview, png.is_empty()) {
+        (None, true) => None,
+        (Some(preview), false) => Some(SceneRasterPreview {
+            mime: preview.mime,
+            width: preview.width,
+            height: preview.height,
+            bytes: STANDARD.encode(png),
+            sha256: preview.sha256,
+            svg_digest: preview.svg_digest,
+            renderer_build_digest: preview.renderer_build_digest,
+        }),
+        _ => return Err("FRAME_PREVIEW"),
+    };
+    Ok(SceneSubprocessResponse {
+        status: header.status,
+        action: header.action,
+        valid: header.valid,
+        canonical_json: optional_text(scene)?,
+        svg: optional_text(svg)?,
+        receipt: header.receipt,
+        metrics: header.metrics,
+        diagnostics: header.diagnostics,
+        classification: header.classification,
+        reason_codes: header.reason_codes,
+        normalizations: header.normalizations,
+        imported_scene: None,
+        raster_preview,
+        reviewed_compact: header.reviewed_compact,
+        error_code: None,
+        error_message: None,
+        wire_protocol: SceneWireProtocol::DenseFrameV1,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Request<'a> {
+    version: u8,
+    action: &'a str,
+    length: usize,
+    sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dry_run: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compact_paths: Option<bool>,
+}
+
+pub(super) fn encode(
+    action: &str,
+    svg: Option<&str>,
+    scene: Option<&VectorScene>,
+    dry_run: Option<bool>,
+    compact_paths: Option<bool>,
+) -> Result<Vec<u8>, &'static str> {
+    let (body, limit) = match (action, svg, scene) {
+        ("import_svg", Some(svg), None) => (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES),
+        ("compile" | "canonicalize", None, Some(scene)) => (
+            serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?,
+            SCENE_LIMIT,
+        ),
+        _ => return Err("FRAME_ACTION"),
+    };
+    if body.is_empty() || body.len() > limit {
+        return Err("FRAME_FIELD_LIMIT");
+    }
+    let request = Request {
+        version: 1,
+        action,
+        length: body.len(),
+        sha256: format!("{:x}", Sha256::digest(&body)),
+        dry_run,
+        compact_paths,
+    };
+    let header = serde_json::to_vec(&request).map_err(|_| "FRAME_HEADER")?;
+    if header.len() > HEADER_LIMIT {
+        return Err("FRAME_HEADER_LIMIT");
+    }
+    let header_len = u32::try_from(header.len()).map_err(|_| "FRAME_HEADER_LIMIT")?;
+    let mut output = Vec::with_capacity(4 + header.len() + body.len());
+    output.extend_from_slice(&header_len.to_be_bytes());
+    output.extend_from_slice(&header);
+    output.extend_from_slice(&body);
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn field(bytes: &[u8]) -> Value {
+        json!({"length": bytes.len(), "sha256": format!("{:x}", Sha256::digest(bytes))})
+    }
+
+    fn header(scene: &[u8], svg: &[u8], png: &[u8]) -> Value {
+        json!({
+            "version": 1, "action": "import_svg", "status": "success", "valid": true,
+            "diagnostics": [], "canonicalScene": field(scene), "svg": field(svg),
+            "previewPng": field(png)
+        })
+    }
+
+    fn preview() -> Value {
+        json!({
+            "mime": "image/png", "width": 1, "height": 1,
+            "sha256": "transport fixture", "svgDigest": "transport fixture",
+            "rendererBuildDigest": "transport fixture"
+        })
+    }
+
+    fn frame(
+        header: &Value,
+        fields: &[&[u8]],
+        pad_header: bool,
+    ) -> Result<Vec<u8>, serde_json::Error> {
+        let mut header = serde_json::to_vec(header)?;
+        if pad_header {
+            header.resize(HEADER_LIMIT, b' ');
+        }
+        let mut frame = (header.len() as u32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&header);
+        for field in fields {
+            frame.extend_from_slice(field);
+        }
+        Ok(frame)
+    }
+
+    #[test]
+    fn decodes_the_exact_independent_transport_maxima() -> Result<(), Box<dyn std::error::Error>> {
+        let scene = vec![b's'; SCENE_LIMIT];
+        let svg = vec![b'v'; MAX_REVIEWED_SVG_BYTES];
+        let png = vec![0; PREVIEW_LIMIT];
+        let mut header = header(&scene, &svg, &png);
+        header["preview"] = preview();
+        let frame = frame(&header, &[&scene, &svg, &png], true)?;
+        assert_eq!(frame.len(), 28_648_452);
+        assert!(frame.len() < super::super::runner::MAX_STDOUT_BYTES);
+        let response = decode(&frame)?;
+        assert_eq!(
+            response.canonical_json.as_ref().map(String::len),
+            Some(SCENE_LIMIT)
+        );
+        assert_eq!(
+            response.svg.as_ref().map(String::len),
+            Some(MAX_REVIEWED_SVG_BYTES)
+        );
+        let preview = response.raster_preview.ok_or("missing framed preview")?;
+        let image = STANDARD.decode(preview.bytes)?;
+        assert_eq!(image, png);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_truncated_extended_and_corrupt_frames() -> Result<(), serde_json::Error> {
+        let header = header(b"canonical", &[], &[]);
+        assert_eq!(
+            decode(&frame(&header, &[b"corrupted"], false)?).err(),
+            Some("FRAME_DIGEST")
+        );
+        assert_eq!(
+            decode(&frame(&header, &[b"canonica"], false)?).err(),
+            Some("FRAME_BODY")
+        );
+        assert_eq!(
+            decode(&frame(&header, &[b"canonical!"], false)?).err(),
+            Some("FRAME_TRAILING")
+        );
+        assert_eq!(decode(&[0; 4]).err(), Some("FRAME_HEADER_LIMIT"));
+        Ok(())
+    }
+
+    #[test]
+    fn maximum_svg_request_fits_the_existing_stdin_limit() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let svg = "z".repeat(MAX_REVIEWED_SVG_BYTES);
+        let frame = encode("import_svg", Some(&svg), None, None, None)?;
+        assert!(frame.len() <= super::super::runner::MAX_STDIN_BYTES);
+        let header = u32::from_be_bytes(frame[..4].try_into()?) as usize;
+        assert_eq!(&frame[4 + header..], svg.as_bytes());
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_closed_header_and_field_violations() -> Result<(), serde_json::Error> {
+        let empty = header(&[], &[], &[]);
+        for (key, value, reason) in [
+            ("version", json!(2), "FRAME_VERSION"),
+            ("action", json!("unknown"), "FRAME_ACTION"),
+            ("preview", preview(), "FRAME_PREVIEW"),
+            (
+                "svg",
+                json!({"length": MAX_REVIEWED_SVG_BYTES + 1, "sha256": ""}),
+                "FRAME_FIELD_LIMIT",
+            ),
+            ("extra", json!(true), "FRAME_HEADER"),
+        ] {
+            let mut header = empty.clone();
+            header[key] = value;
+            assert_eq!(
+                decode(&frame(&header, &[], false)?).err(),
+                Some(reason),
+                "{key}"
+            );
+        }
+
+        let png = [0];
+        let unlabelled = header(&[], &[], &png);
+        assert_eq!(
+            decode(&frame(&unlabelled, &[&png], false)?).err(),
+            Some("FRAME_PREVIEW")
+        );
+        let bad_text = [0xff];
+        let malformed = header(&bad_text, &[], &[]);
+        assert_eq!(
+            decode(&frame(&malformed, &[&bad_text], false)?).err(),
+            Some("FRAME_UTF8")
+        );
+        Ok(())
+    }
+}

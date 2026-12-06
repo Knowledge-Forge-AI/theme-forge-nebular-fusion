@@ -1,7 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { link, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { canonical, digest, identity, inventoryTree, seal, validateBuildReceipt, candidateProvenance } from "./candidate-provenance.mjs";
 import { validateBuildInputs } from "./build-inputs.mjs";
+import { verifyFramedSceneBuildPin } from "./framed-scene-prepare.mjs";
 import { inventoryNativePayload } from "./native-runtime.mjs";
 import {
   EXPECTED_PREVIEW_NORMALIZED_OUTPUT,
@@ -328,6 +329,18 @@ export async function produceBuildReceipt({
       throw new Error("source-build-pins.json does not bind current sourceCandidate and target");
     }
   }
+  if (authority.framedScene && authority.claims.framedScene) {
+    if (!pinsContent || pinsContent.sourceCandidate !== authority.claims.sourceCandidate
+        || pinsContent.target !== authority.claims.target
+        || !resources.some(resource => resource.path === "scene-payload")) {
+      throw new Error("Framed Scene receipt requires a bound scene resource in source-build-pins.json");
+    }
+    await verifyFramedSceneBuildPin(
+      join(studioRoot, "src-tauri", "scene-payload"), pinsContent.scene,
+      { claim: authority.claims.framedScene, manifest: authority.framedScene.manifest,
+        sourceIdentity: authority.claims.sourceCandidate, target: authority.claims.target },
+    );
+  }
   if (pinsContent) {
     const runtimeIdentity = externalBin[0]?.identity;
     if (!runtimeIdentity) {
@@ -388,13 +401,39 @@ export async function produceBuildReceipt({
     handoff = sealedHandoff;
   }
   /** @type {Array<[string, JsonRecord]>} */
-  const records = [["build-receipt.json", receipt], ["native-payload.json", payload], ["candidate-provenance.json", provenance]];
-  for (const [name, record] of records) {
-    await writeFile(join(output, name), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+  const records = [["native-payload.json", payload], ["candidate-provenance.json", provenance]];
+  if (handoff) records.push(["prepared-preview-handoff.json", handoff]);
+  // Preserve all existing receipt records, including an earlier optional handoff.
+  for (const name of ["native-payload.json", "candidate-provenance.json", "prepared-preview-handoff.json", "build-receipt.json"]) {
+    try {
+      await lstat(join(output, name));
+    } catch (error) {
+      if (hasErrorCode(error) && error.code === "ENOENT") continue;
+      throw error;
+    }
+    throw new Error(`Build receipt output already contains ${name}; select a fresh directory (EEXIST)`);
   }
-  if (handoff) {
-    await writeFile(join(output, "prepared-preview-handoff.json"), JSON.stringify(handoff, null, 2) + "\n", { flag: "wx" });
-    return { receipt, provenance, payload, preparedPreviewHandoff: handoff };
+
+  records.push(["build-receipt.json", receipt]);
+  const staging = await mkdtemp(join(output, ".receipt-staging-"));
+  try {
+    for (const [name, record] of records) {
+      await writeFile(join(staging, name), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+    }
+    // An exclusive hard link publishes complete bytes on the same filesystem.
+    // The receipt becomes visible only after the other members are installed.
+    for (const [name] of records) {
+      try {
+        await link(join(staging, name), join(output, name));
+      } catch (error) {
+        if (hasErrorCode(error) && error.code === "EEXIST") {
+          throw new Error(`Build receipt output already contains ${name}; select a fresh directory (EEXIST)`);
+        }
+        throw error;
+      }
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
-  return { receipt, provenance, payload };
+  return { receipt, provenance, payload, ...(handoff && { preparedPreviewHandoff: handoff }) };
 }

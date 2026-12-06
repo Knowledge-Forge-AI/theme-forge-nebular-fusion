@@ -278,6 +278,53 @@ pub enum LabelAlign {
     Right,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContourAxis {
+    X,
+    Y,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContourPair {
+    /// ID of the next authored path that supplies the other side of the cut.
+    #[serde(deserialize_with = "deserialize_contour_id")]
+    pub id: String,
+    pub axis: ContourAxis,
+    #[serde(deserialize_with = "deserialize_contour_cut")]
+    pub cut: i64,
+}
+
+fn deserialize_contour_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let id = String::deserialize(deserializer)?;
+    let mut bytes = id.bytes();
+    if id.len() > 65_536
+        || !bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        || !bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return Err(serde::de::Error::custom("invalid contour pair ID"));
+    }
+    Ok(id)
+}
+
+fn deserialize_contour_cut<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<i64, D::Error> {
+    const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+    let cut = i64::deserialize(deserializer)?;
+    if cut.unsigned_abs() > MAX_SAFE_INTEGER {
+        return Err(serde::de::Error::custom(
+            "contour pair cut exceeds safe integer range",
+        ));
+    }
+    Ok(cut)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -296,6 +343,8 @@ pub enum SceneElement {
         #[serde(skip_serializing_if = "Option::is_none")]
         bounds: Option<[f64; 4]>,
         d: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        contour_pair: Option<ContourPair>,
     },
     Rect {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -591,6 +640,31 @@ pub struct VectorScene {
     pub layout: Option<Vec<LayoutDirective>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<SceneProvenance>,
+}
+
+impl VectorScene {
+    pub(crate) fn has_contour_pairs(&self) -> bool {
+        includes_contour_pair(&self.elements)
+    }
+
+    pub(crate) fn has_symbol_contour_pairs(&self) -> bool {
+        self.definitions
+            .as_ref()
+            .and_then(|definitions| definitions.symbols.as_ref())
+            .is_some_and(|symbols| {
+                symbols
+                    .iter()
+                    .any(|symbol| includes_contour_pair(&symbol.elements))
+            })
+    }
+}
+
+fn includes_contour_pair(elements: &[SceneElement]) -> bool {
+    elements.iter().any(|element| match element {
+        SceneElement::Path { contour_pair, .. } => contour_pair.is_some(),
+        SceneElement::Group { children, .. } => includes_contour_pair(children),
+        _ => false,
+    })
 }
 
 impl Default for VectorScene {

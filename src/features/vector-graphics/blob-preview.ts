@@ -1,5 +1,7 @@
 // Blob preview management with explicit Blob lifetime and image replacement decoding.
-// Adheres to TFSB63A: decode replacement before revoke last-good, inert <img> Blob engine SVG only.
+// TFSB63A: decode the replacement before releasing the last good preview. Use inert image URLs for SVG and PNG.
+
+import type { SceneRasterPreview } from "./types";
 
 export interface BlobPreviewUpdateResult {
   readonly url: string;
@@ -63,11 +65,13 @@ export class BlobPreviewManager {
    * 5. When accepted, previous last-good is revoked and replaced by candidate.
    */
   async updatePreview(
-    svg: string,
+    preview: string | SceneRasterPreview,
     revision: number,
     isStillCurrent: () => boolean,
   ): Promise<BlobPreviewUpdateResult | null> {
-    const blob = new Blob([svg], { type: "image/svg+xml" });
+    const blob = typeof preview === "string"
+      ? new Blob([preview], { type: "image/svg+xml" })
+      : new Blob([Uint8Array.from(atob(preview.bytes), char => char.charCodeAt(0))], { type: "image/png" });
     const candidateUrl = URL.createObjectURL(blob);
     this.activeCandidateUrl = candidateUrl;
 

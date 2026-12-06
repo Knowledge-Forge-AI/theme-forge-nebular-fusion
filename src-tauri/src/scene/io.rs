@@ -7,6 +7,7 @@ use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 
 pub const MAX_SCENE_FILE_BYTES: usize = 8 * 1024 * 1024; // 8 MiB
 pub const MAX_SVG_FILE_BYTES: usize = 8 * 1024 * 1024; // 8 MiB
+pub(crate) const MAX_REVIEWED_SVG_BYTES: usize = 16_000_000;
 pub const MAX_PACKET_FILE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 
 fn rejected<T>() -> StudioResult<T> {

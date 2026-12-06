@@ -6,9 +6,15 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::protocol_dto::{SceneDiagnosticDto, SceneMetricsDto, SceneReceiptDto};
+use super::dense_wire;
+use super::io::{MAX_REVIEWED_SVG_BYTES, MAX_SVG_FILE_BYTES};
+use super::preview::{MAX_INLINE_SVG_BYTES, raster_preview_matches};
+use super::protocol_dto::{
+    SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
+};
 use super::types::VectorScene;
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
+use crate::sidecar::scene_artifact::{self, SceneWireProtocol};
 use sha2::{Digest, Sha256};
 
 fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
@@ -24,7 +30,12 @@ fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
         return Err(invalid());
     }
     if !response.valid {
-        if response.svg.is_some() || response.receipt.is_some() {
+        if response.svg.is_some()
+            || response.receipt.is_some()
+            || response.raster_preview.is_some()
+            || response.reviewed_compact
+            || (response.action == "import_svg" && response.imported_scene.is_some())
+        {
             return Err(invalid());
         }
         return Ok(());
@@ -32,11 +43,31 @@ fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
     let canonical = response.canonical_json.as_ref().ok_or_else(invalid)?;
     let svg = response.svg.as_ref().ok_or_else(invalid)?;
     let receipt = response.receipt.as_ref().ok_or_else(invalid)?;
-    let scene: VectorScene = serde_json::from_str(canonical).map_err(|_| invalid())?;
-    let digest = |bytes: &[u8]| format!("sha256:{:x}", Sha256::digest(bytes));
     if canonical.len() > 8 * 1024 * 1024
-        || svg.len() > 4 * 1024 * 1024
-        || receipt.schema != "tfsb.scene-compile-receipt-v1"
+        || svg.len() > MAX_REVIEWED_SVG_BYTES
+        || (svg.len() > MAX_INLINE_SVG_BYTES
+            && (!matches!(response.wire_protocol, SceneWireProtocol::DenseFrameV1)
+                || response.raster_preview.is_none()))
+        || (response.reviewed_compact
+            && (response.action != "import_svg"
+                || response.classification.as_deref() != Some("SUPPORTED_IMPORT")
+                || response.imported_scene.is_some()))
+    {
+        return Err(invalid());
+    }
+    let scene: VectorScene = serde_json::from_str(canonical).map_err(|_| invalid())?;
+    if scene.has_symbol_contour_pairs() {
+        return Err(invalid());
+    }
+    if response.action == "import_svg"
+        && let Some(imported) = &response.imported_scene
+        && (imported.has_symbol_contour_pairs()
+            || ((scene.has_contour_pairs() || imported.has_contour_pairs()) && imported != &scene))
+    {
+        return Err(invalid());
+    }
+    let digest = |bytes: &[u8]| format!("sha256:{:x}", Sha256::digest(bytes));
+    if receipt.schema != "tfsb.scene-compile-receipt-v1"
         || receipt.scene_schema != "tfsb.vector-scene-v1"
         || receipt.scene_compatibility != 1
         || receipt.scene_compiler_level != 1
@@ -47,6 +78,13 @@ fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
         || receipt.profile != scene.profile
         || receipt.artboard != scene.artboard
         || response.status != "success"
+    {
+        return Err(invalid());
+    }
+    if response
+        .raster_preview
+        .as_ref()
+        .is_some_and(|preview| !raster_preview_matches(preview, &receipt.svg_digest))
     {
         return Err(invalid());
     }
@@ -128,6 +166,8 @@ struct SceneSubprocessRequest<'a> {
     svg_text: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dry_run: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compact_paths: Option<bool>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -156,9 +196,15 @@ pub struct SceneSubprocessResponse {
     #[serde(default)]
     pub imported_scene: Option<VectorScene>,
     #[serde(default)]
+    pub raster_preview: Option<SceneRasterPreview>,
+    #[serde(default)]
+    pub reviewed_compact: bool,
+    #[serde(default)]
     pub error_code: Option<String>,
     #[serde(default)]
     pub error_message: Option<String>,
+    #[serde(skip)]
+    pub(crate) wire_protocol: SceneWireProtocol,
 }
 
 impl SceneRunner {
@@ -263,14 +309,30 @@ impl SceneRunner {
         request: &SceneSubprocessRequest<'_>,
     ) -> StudioResult<SceneSubprocessResponse> {
         let epoch = self.controller.epoch.load(Ordering::SeqCst);
-        if !self.is_available() {
+        if self.controller.unavailable.load(Ordering::SeqCst) {
             return Err(StudioCommandError::new(
                 StudioReasonCode::SidecarArtifactUnavailable,
             ));
         }
-
-        let request_bytes = serde_json::to_vec(request)
-            .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))?;
+        let protocol = scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
+        let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
+        let request_bytes = match protocol {
+            SceneWireProtocol::Json => serde_json::to_vec(request).map_err(|_| invalid())?,
+            SceneWireProtocol::DenseFrameV1 => dense_wire::encode(
+                request.action,
+                request.svg_text,
+                request.scene,
+                request.dry_run,
+                request.compact_paths,
+            )
+            .map_err(|reason| {
+                if reason == "FRAME_FIELD_LIMIT" {
+                    StudioCommandError::new(StudioReasonCode::ResultTooLarge)
+                } else {
+                    invalid()
+                }
+            })?,
+        };
 
         if request_bytes.len() > MAX_STDIN_BYTES {
             return Err(StudioCommandError::new(StudioReasonCode::ResultTooLarge));
@@ -320,7 +382,7 @@ impl SceneRunner {
         if self.controller.epoch.load(Ordering::SeqCst) != epoch {
             cancel_token.store(true, Ordering::SeqCst);
         }
-        let result = self.execute_batch_inner(&request_bytes, &cancel_token);
+        let result = self.execute_batch_inner(&request_bytes, &cancel_token, protocol);
 
         if let Ok(mut guard) = self.controller.active_cancel.lock()
             && let Some(ref current) = *guard
@@ -348,6 +410,7 @@ impl SceneRunner {
         &self,
         request_bytes: &[u8],
         cancel_token: &Arc<AtomicBool>,
+        protocol: SceneWireProtocol,
     ) -> StudioResult<SceneSubprocessResponse> {
         if cancel_token.load(Ordering::SeqCst) {
             return Err(StudioCommandError::new(StudioReasonCode::Cancelled));
@@ -546,8 +609,15 @@ impl SceneRunner {
             return Err(StudioCommandError::new(StudioReasonCode::SidecarCrashed));
         }
 
-        let response: SceneSubprocessResponse = serde_json::from_slice(&output_bytes)
-            .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))?;
+        let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
+        let response: SceneSubprocessResponse = match protocol {
+            SceneWireProtocol::Json => {
+                serde_json::from_slice(&output_bytes).map_err(|_| invalid())?
+            }
+            SceneWireProtocol::DenseFrameV1 => {
+                dense_wire::decode(&output_bytes).map_err(|_| invalid())?
+            }
+        };
 
         if response.status != "success" && response.status != "error" {
             return Err(StudioCommandError::new(
@@ -558,16 +628,33 @@ impl SceneRunner {
         Ok(response)
     }
 
+    pub(crate) fn selected_svg_limit(&self) -> StudioResult<usize> {
+        match scene_artifact::verify(&self.node_binary, &self.scene_adapter)? {
+            SceneWireProtocol::Json => Ok(MAX_SVG_FILE_BYTES),
+            SceneWireProtocol::DenseFrameV1 => Ok(MAX_REVIEWED_SVG_BYTES),
+        }
+    }
+
     pub fn compile(
         &self,
         scene: &VectorScene,
         dry_run: bool,
+    ) -> StudioResult<SceneSubprocessResponse> {
+        self.compile_with_spelling(scene, dry_run, false)
+    }
+
+    pub(crate) fn compile_with_spelling(
+        &self,
+        scene: &VectorScene,
+        dry_run: bool,
+        compact_paths: bool,
     ) -> StudioResult<SceneSubprocessResponse> {
         self.execute_batch(&SceneSubprocessRequest {
             action: "compile",
             scene: Some(scene),
             svg_text: None,
             dry_run: Some(dry_run),
+            compact_paths: compact_paths.then_some(true),
         })
     }
 
@@ -577,6 +664,7 @@ impl SceneRunner {
             scene: Some(scene),
             svg_text: None,
             dry_run: None,
+            compact_paths: None,
         })
     }
 
@@ -586,6 +674,7 @@ impl SceneRunner {
             scene: None,
             svg_text: Some(svg_text),
             dry_run: None,
+            compact_paths: None,
         })
     }
 }
@@ -600,6 +689,89 @@ mod boundary_tests {
             crate::platform::prepared_runtime(root),
             root.join("scene-payload/bin/scene-batch.js"),
         )
+    }
+
+    #[test]
+    fn only_a_framed_response_with_a_bound_png_can_cross_the_inline_limit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use serde_json::{Value, json};
+
+        let scene = VectorScene::default();
+        let canonical = serde_json::to_vec(&scene)?;
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><!--{}--></svg>",
+            "x".repeat(MAX_INLINE_SVG_BYTES),
+        );
+        let digest = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+        let receipt = json!({
+            "schema": "tfsb.scene-compile-receipt-v1",
+            "diagnostics": [],
+            "sourceSnapshotDigest": "",
+            "sceneSchema": "tfsb.vector-scene-v1",
+            "sceneCompatibility": 1,
+            "sceneCompilerLevel": 1,
+            "sourceDigest": format!("sha256:{}", digest(&canonical)),
+            "svgDigest": format!("sha256:{}", digest(svg.as_bytes())),
+            "profile": scene.profile,
+            "artboard": scene.artboard,
+            "glyphCatalogDigest": "sha256:8ec3bc8e99cf1cda2cdc362f5a0b6e1f94a8e1c544853d9af46bd999f8a0941a",
+            "tokenDigest": "",
+            "metrics": {
+                "expandedElementCount": 0, "authoredElementCount": 0, "pathSegmentCount": 0,
+                "glyphCount": 0, "maxNestingDepth": 0, "gradientStopCount": 0
+            }
+        });
+        let png = STANDARD.decode(super::super::preview::PREVIEW_TEST_PNG)?;
+        let descriptor = json!({
+            "mime": "image/png", "width": 1, "height": 1,
+            "sha256": format!("sha256:{}", digest(&png)),
+            "svgDigest": receipt["svgDigest"],
+            "rendererBuildDigest": "sha256:22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70"
+        });
+        let decode = |preview: Option<Value>| -> Result<SceneSubprocessResponse, Box<dyn std::error::Error>> {
+            let field = |raw: &[u8]| json!({"length": raw.len(), "sha256": digest(raw)});
+            let image: &[u8] = if preview.is_some() { &png } else { &[] };
+            let mut header = json!({
+                "version": 1, "action": "compile", "status": "success", "valid": true,
+                "diagnostics": [], "receipt": receipt, "canonicalScene": field(&canonical),
+                "svg": field(svg.as_bytes()), "previewPng": field(image)
+            });
+            if let Some(preview) = preview {
+                header["preview"] = preview;
+            }
+            let header = serde_json::to_vec(&header)?;
+            let mut frame = (header.len() as u32).to_be_bytes().to_vec();
+            frame.extend_from_slice(&header);
+            frame.extend_from_slice(&canonical);
+            frame.extend_from_slice(svg.as_bytes());
+            frame.extend_from_slice(image);
+            Ok(dense_wire::decode(&frame)?)
+        };
+
+        let mut verified = decode(Some(descriptor.clone()))?;
+        assert!(validate_response(&verified).is_ok());
+        verified.wire_protocol = SceneWireProtocol::Json;
+        assert!(validate_response(&verified).is_err());
+        assert!(validate_response(&decode(None)?).is_err());
+
+        for (field, value) in [
+            (
+                "rendererBuildDigest",
+                json!(format!("sha256:{}", "0".repeat(64))),
+            ),
+            ("sha256", json!(format!("sha256:{}", "0".repeat(64)))),
+            ("width", json!(2)),
+            ("svgDigest", json!(format!("sha256:{}", "0".repeat(64)))),
+        ] {
+            let mut invalid = descriptor.clone();
+            invalid[field] = value;
+            assert!(
+                validate_response(&decode(Some(invalid))?).is_err(),
+                "{field}"
+            );
+        }
+        Ok(())
     }
 
     #[test]
