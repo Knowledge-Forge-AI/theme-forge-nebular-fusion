@@ -78,7 +78,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.4
+          node-version: 22.23.5
       - name: Select lanes, names and retention
         id: plan
         env:
@@ -129,7 +129,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.4
+          node-version: 22.23.5
       - name: Select the repository-pinned Rust 1.98.0 toolchain
         run: |
           test "$(node -e 'import fs from "node:fs"; const s=fs.readFileSync("rust-toolchain.toml","utf8"); process.stdout.write(s.match(/channel\s*=\s*"([^"]+)"/)[1])')" = "1.98.0"
@@ -143,7 +143,7 @@ jobs:
       - name: Authenticate the embedded Node runtime
         run: |
           mkdir -p .test-reports/nebular/node-authenticity
-          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.4" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
+          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.5" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix loom-preview-source --ignore-scripts
       - run: npm run build
@@ -314,7 +314,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.4
+          node-version: 22.23.5
       - name: Select the repository-pinned Rust 1.98.0 toolchain
         run: |
           test "$(node -e 'import fs from "node:fs"; const s=fs.readFileSync("rust-toolchain.toml","utf8"); process.stdout.write(s.match(/channel\s*=\s*"([^"]+)"/)[1])')" = "1.98.0"
@@ -341,8 +341,8 @@ jobs:
           NODE_DIR="$RUNNER_TEMP/node-linux"
           ARCHIVE=$(node --input-type=module -e 'import { NODE_RELEASE_IDENTITY } from "./tools/node-runtime-authority.mjs"; process.stdout.write(NODE_RELEASE_IDENTITY.targets[process.env.NEBULAR_RC_TRIPLE].archive)')
           mkdir -p "$NODE_DIR"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/SHASUMS256.txt.asc" https://nodejs.org/dist/v22.23.4/SHASUMS256.txt.asc
-          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/$ARCHIVE" "https://nodejs.org/dist/v22.23.4/$ARCHIVE"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/SHASUMS256.txt.asc" https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.asc
+          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/$ARCHIVE" "https://nodejs.org/dist/v22.23.5/$ARCHIVE"
           node tools/node-runtime-authority.mjs --authenticate-linux "$NODE_DIR" --target "$NEBULAR_RC_TRIPLE" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix loom-preview-source --ignore-scripts
@@ -516,7 +516,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.4
+          node-version: 22.23.5
       - name: Select the repository-pinned Rust 1.98.0 toolchain
         run: |
           test "$(node -e 'import fs from "node:fs"; const s=fs.readFileSync("rust-toolchain.toml","utf8"); process.stdout.write(s.match(/channel\s*=\s*"([^"]+)"/)[1])')" = "1.98.0"
@@ -543,8 +543,8 @@ jobs:
           NODE_DIR="$RUNNER_TEMP/node-linux"
           ARCHIVE=$(node --input-type=module -e 'import { NODE_RELEASE_IDENTITY } from "./tools/node-runtime-authority.mjs"; process.stdout.write(NODE_RELEASE_IDENTITY.targets[process.env.NEBULAR_RC_TRIPLE].archive)')
           mkdir -p "$NODE_DIR"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/SHASUMS256.txt.asc" https://nodejs.org/dist/v22.23.4/SHASUMS256.txt.asc
-          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/$ARCHIVE" "https://nodejs.org/dist/v22.23.4/$ARCHIVE"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/SHASUMS256.txt.asc" https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.asc
+          curl --proto '=https' --tlsv1.2 -fsSLo "$NODE_DIR/$ARCHIVE" "https://nodejs.org/dist/v22.23.5/$ARCHIVE"
           node tools/node-runtime-authority.mjs --authenticate-linux "$NODE_DIR" --target "$NEBULAR_RC_TRIPLE" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix loom-preview-source --ignore-scripts
@@ -672,7 +672,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.4
+          node-version: 22.23.5
       - name: List the uploaded candidate artifacts
         id: ids
         run: node -e 'const n = JSON.parse(process.env.NEBULAR_RC_NEEDS); const ids = Object.values(n).map((job) => job.outputs && job.outputs.artifact_id).filter((id) => /^[0-9]+$/.test(id || "")); require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, "ids=" + ids.join(",") + "\n");'

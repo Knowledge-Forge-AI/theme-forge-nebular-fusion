@@ -35,7 +35,7 @@ const SAFE_PATH_SEGMENT_RE = /^[A-Za-z0-9._@+-]+$/;
 const REQUIRED_CURRENT_FRONTEND_IDENTITIES = Object.freeze([
   "@astrojs/starlight@0.42.0",
   "@pagefind/default-ui@1.5.2",
-  "astro@7.3.3",
+  "astro@7.4.7",
   "pagefind@1.5.2",
 ]);
 const DEFAULT_UI_BUNDLED_DEPENDENCIES = Object.freeze([

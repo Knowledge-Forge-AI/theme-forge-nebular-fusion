@@ -113,7 +113,7 @@ describe("authenticated distributed frontend legal supplements", () => {
     expect(records.map(({ name, version }) => `${name}@${version}`)).toEqual([
       "@astrojs/starlight@0.42.0",
       "@pagefind/default-ui@1.5.2",
-      "astro@7.3.3",
+      "astro@7.4.7",
       "pagefind@1.5.2",
     ]);
     expect(records.find(({ name }) => name === "@pagefind/default-ui").licenseSourcePackage).toBe("pagefind@1.5.2");
@@ -184,10 +184,10 @@ describe("authenticated distributed frontend legal supplements", () => {
   });
 
   it.each([
-    ["missing license bytes", (fixture) => rmSync(join(fixture.supplemental, "frontend/astro-7.3.3/LICENSE")), /is missing/],
+    ["missing license bytes", (fixture) => rmSync(join(fixture.supplemental, "frontend/astro-7.4.7/LICENSE")), /is missing/],
     ["missing bundled UI license bytes", (fixture) => rmSync(join(fixture.supplemental, "frontend/pagefind-default-ui-1.5.2/svelte-4.2.20-LICENSE.md")), /is missing/],
-    ["tampered license bytes", (fixture) => { const bytes = readFileSync(join(fixture.supplemental, "frontend/astro-7.3.3/LICENSE")); bytes[0] ^= 1; writeFileSync(join(fixture.supplemental, "frontend/astro-7.3.3/LICENSE"), bytes); }, /digest mismatch/],
-    ["symlinked license bytes", (fixture) => { rmSync(join(fixture.supplemental, "frontend/astro-7.3.3/LICENSE")); symlinkSync("/etc/hosts", join(fixture.supplemental, "frontend/astro-7.3.3/LICENSE")); }, /symbolic link/],
+    ["tampered license bytes", (fixture) => { const bytes = readFileSync(join(fixture.supplemental, "frontend/astro-7.4.7/LICENSE")); bytes[0] ^= 1; writeFileSync(join(fixture.supplemental, "frontend/astro-7.4.7/LICENSE"), bytes); }, /digest mismatch/],
+    ["symlinked license bytes", (fixture) => { rmSync(join(fixture.supplemental, "frontend/astro-7.4.7/LICENSE")); symlinkSync("/etc/hosts", join(fixture.supplemental, "frontend/astro-7.4.7/LICENSE")); }, /symbolic link/],
     ["unknown lock package", (fixture) => { const manifest = manifestAt(fixture.manifestPath); manifest.frontendPackages.push({ ...manifest.frontendPackages[0], name: "unknown-runtime", lockPackagePath: "node_modules/unknown-runtime" }); writeManifest(fixture.manifestPath, manifest); }, /authenticated fixture lock/],
     ["wrong lock identity", (fixture) => { const lock = JSON.parse(readFileSync(join(fixture.fixture, "package-lock.json"), "utf8")); lock.packages["node_modules/astro"].version = "7.3.2"; writeFileSync(join(fixture.fixture, "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`); const manifest = manifestAt(fixture.manifestPath); manifest.frontendFixture.lockSha256 = sha256(readFileSync(join(fixture.fixture, "package-lock.json"))); manifest.frontendFixture.lockSize = readFileSync(join(fixture.fixture, "package-lock.json")).length; writeManifest(fixture.manifestPath, manifest); }, /authenticated fixture lock/],
   ])("refuses %s", async (_label, mutate, expected) => {
