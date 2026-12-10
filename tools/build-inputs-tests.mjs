@@ -1004,3 +1004,39 @@ test("parseNativeBuildArgs and buildNativeCandidate enforce nativeRuntime and pr
     /only admitted for Darwin portable-source builds/
   );
 });
+
+test("source resource preparation runs preparation then sidecar verification for the document's mode", async t => {
+  const { parseSourcePrepareArgs, prepareSourceResources } = await import("./source-prepare-resources.mjs");
+  assert.throws(() => parseSourcePrepareArgs([]), /--build-inputs is required/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs"]), /requires a value/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs", "a", "--build-inputs", "b"]), /Duplicate/);
+  assert.throws(() => parseSourcePrepareArgs(["--step", "scene"]), /Unknown option/);
+  assert.equal(parseSourcePrepareArgs(["--build-inputs", "/x/inputs.json", "--studio-root", "/x/app"]).studioRoot, "/x/app");
+
+  const { root, inputs } = await fixture(t);
+  const saved = process.env.NEBULAR_BUILD_MODE;
+  t.after(() => { if (saved === undefined) delete process.env.NEBULAR_BUILD_MODE; else process.env.NEBULAR_BUILD_MODE = saved; });
+  for (const mode of ["portable-source", "nix-source"]) {
+    const path = join(root, `${mode}.json`);
+    await writeFile(path, JSON.stringify({ ...inputs, mode }));
+    const calls = [];
+    delete process.env.NEBULAR_BUILD_MODE;
+    const receipt = await prepareSourceResources({ buildInputs: path, studioRoot: join(root, "app") }, {
+      prepare: async options => { calls.push(["prepare", options]); return { status: "prepared" }; },
+      verify: (args, env) => { calls.push(["verify", args, env.NEBULAR_BUILD_MODE, env.NEBULAR_BUILD_INPUTS]); },
+    });
+    assert.deepEqual(receipt, { mode, target: inputs.target, sourceCandidate: inputs.source.identity, status: "prepared" });
+    assert.deepEqual(calls, [
+      ["prepare", { studioRoot: join(root, "app"), buildInputs: path }],
+      ["verify", [join(root, "app", "tools/sidecar-verify.mjs"), "--mode", mode, "--build-inputs", path], mode, path],
+    ]);
+    process.env.NEBULAR_BUILD_MODE = mode === "nix-source" ? "portable-source" : "nix-source";
+    let prepared = false;
+    await assert.rejects(prepareSourceResources({ buildInputs: path, studioRoot: root }, {
+      prepare: async () => { prepared = true; }, verify: () => {} }), /does not match the build inputs/);
+    assert.equal(prepared, false);
+  }
+  delete process.env.NEBULAR_BUILD_MODE;
+  await assert.rejects(prepareSourceResources({ buildInputs: join(root, "nix-source.json"), studioRoot: root }, {
+    prepare: async () => ({}), verify: () => { throw new Error("Sidecar verification failed"); } }), /Sidecar verification failed/);
+});
