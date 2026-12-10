@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  admitRustToolchain,
   LOCKED_RUST_VERSION,
   admitRustTool,
   declaredRustVersion,
@@ -83,5 +84,22 @@ describe("Tauri CLI selection", () => {
     expect(nix(cli, probeOf("tauri-cli 3.0.0\n"))).toThrow(/Tauri 2 CLI/);
     expect(nix(cli, probeOf("tauri-cli 2.12.6\n", 1))).toThrow(/Tauri 2 CLI/);
     expect(nix(cli, probeOf("something else\n"))).toThrow(/Tauri 2 CLI/);
+  });
+});
+
+describe("Rust toolchain admission for a build", () => {
+  const versions = (outputs) => (program) => outputs[program] ?? { status: 1, stdout: "" };
+  const programs = { rustc: "/nix/rustc", cargo: "/nix/cargo" };
+
+  it("admits both tools and refuses either one failing", () => {
+    const ok = { "/nix/rustc": { status: 0, stdout: "rustc 1.99.1 (x 2026-11-01)\n" }, "/nix/cargo": { status: 0, stdout: "cargo 1.99.1 (y)\n" } };
+    expect(admitRustToolchain({ programs, mode: "nix-source", rustVersion: "1.98.0", version: versions(ok) }))
+      .toEqual({ rustc: "1.99.1", cargo: "1.99.1" });
+    expect(() => admitRustToolchain({ programs, mode: "portable-source", rustVersion: "1.98.0", version: versions(ok) }))
+      .toThrow(/locked product-local environment/);
+    expect(() => admitRustToolchain({ programs, mode: "nix-source", rustVersion: "1.98.0",
+      version: versions({ ...ok, "/nix/cargo": { status: 0, stdout: "cargo 1.97.0\n" } }) })).toThrow(/cargo 1.98.0 or later/);
+    expect(() => admitRustToolchain({ programs, mode: "nix-source", rustVersion: "1.98.0",
+      version: versions({ "/nix/rustc": ok["/nix/rustc"] }) })).toThrow(/cargo --version failed/);
   });
 });

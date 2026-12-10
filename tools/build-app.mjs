@@ -11,7 +11,7 @@ import { authenticateNativeRuntimeInput, stageNativeRuntime, verifyRuntimeSource
 import { targetForHost, APPLICATION_NAME, resourceDirectories, resourcePreparationPlan, tauriRustTargetPlan } from "./platform-targets.mjs";
 import { loadBuildInputs, sourceBuildPathPolicy, sourcePathRemapFlags } from "./build-inputs.mjs";
 import { finalizeDarwinAppBundle } from "./finalize-darwin-bundle.mjs";
-import { admitRustTool, declaredRustVersion, tauriCliCommand } from "./build-toolchain-policy.mjs";
+import { admitRustToolchain, declaredRustVersion, tauriCliCommand, toolVersion } from "./build-toolchain-policy.mjs";
 
 if (process.argv.length !== 2) throw new Error("This command builds the default-feature application without extra arguments");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,12 +34,10 @@ const run = (command, args, env = process.env) => {
 const rustProgram = sourceAuthority ? sourceAuthority.tools.rust : "rustc";
 const sourceMode = sourceAuthority?.inputs.mode ?? null;
 const rustVersion = declaredRustVersion(root);
-for (const tool of /** @type {const} */ (["rustc", "cargo"])) {
-  const program = sourceAuthority ? sourceAuthority.tools[tool === "rustc" ? "rust" : "cargo"] : tool;
-  const result = spawnSync(program, ["--version"], { encoding: "utf8", timeout: 10_000 });
-  if (result.error || result.status !== 0) throw new Error(`${tool} --version failed`);
-  admitRustTool({ tool, output: result.stdout, mode: sourceMode, rustVersion });
-}
+admitRustToolchain({
+  programs: sourceAuthority ? { rustc: sourceAuthority.tools.rust, cargo: sourceAuthority.tools.cargo } : { rustc: "rustc", cargo: "cargo" },
+  mode: sourceMode, rustVersion, version: toolVersion,
+});
 const tauriCli = tauriCliCommand({
   root, mode: sourceMode, external: process.env.NEBULAR_TAURI_CLI, nodePath: process.execPath,
   probe: (program) => {

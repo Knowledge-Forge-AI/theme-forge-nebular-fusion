@@ -1,9 +1,15 @@
-// Toolchain admission for tools/build-app.mjs.
+// Toolchain admission for tools/build-app.mjs and tools/source-prepare-resources.mjs.
 //
 // Portable and development builds use the locked product-local Rust (rust-toolchain.toml) and the
 // npm-pinned Tauri CLI. A nix-source build uses the toolchain its distribution provides: Rust at
 // least the crate's declared rust-version, and optionally an external Tauri 2 CLI (for example
-// nixpkgs cargo-tauri). Both are recorded by the build-input document and its receipt.
+// nixpkgs cargo-tauri).
+//
+// Source builds take rustc and cargo from the build-input document, which records them. The external
+// Tauri CLI is not recorded: it is admitted by path, file type and `--version` output only, and the
+// distribution that names it is responsible for its identity. A distribution that runs Tauri itself
+// after tools/source-prepare-resources.mjs chooses its Tauri CLI outside this module.
+import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, constants, accessSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
@@ -55,6 +61,22 @@ export function admitRustTool({ tool, output, mode, rustVersion }) {
 }
 
 /**
+ * Admits the rustc and cargo a build uses, by their `--version` output.
+ * @param {{ programs: { rustc: string, cargo: string }, mode: string | null, rustVersion: string, version: (program: string) => { status: number | null, stdout: string } }} options
+ * @returns {{ rustc: string, cargo: string }} the admitted versions
+ */
+export function admitRustToolchain({ programs, mode, rustVersion, version }) {
+  /** @type {Record<string, string>} */
+  const admitted = {};
+  for (const tool of /** @type {const} */ (["rustc", "cargo"])) {
+    const result = version(programs[tool]);
+    if (result.status !== 0) throw new Error(`${tool} --version failed`);
+    admitted[tool] = admitRustTool({ tool, output: result.stdout, mode, rustVersion });
+  }
+  return { rustc: admitted.rustc, cargo: admitted.cargo };
+}
+
+/**
  * The Tauri CLI command for the build: the npm-pinned CLI, or in nix-source mode an external
  * Tauri 2 CLI named by NEBULAR_TAURI_CLI.
  * @param {{ root: string, mode: string | null, external: string | undefined, nodePath: string, probe: (program: string) => { status: number | null, stdout: string } }} options
@@ -74,4 +96,14 @@ export function tauriCliCommand({ root, mode, external, nodePath, probe }) {
     throw new Error(`NEBULAR_TAURI_CLI must be a Tauri ${TAURI_CLI_MAJOR} CLI`);
   }
   return { program: external, args: [], external: true };
+}
+
+/**
+ * Runs `<program> --version`.
+ * @param {string} program
+ * @returns {{ status: number | null, stdout: string }}
+ */
+export function toolVersion(program) {
+  const result = spawnSync(program, ["--version"], { encoding: "utf8", timeout: 10_000, maxBuffer: 4096 });
+  return { status: result.error ? null : result.status, stdout: result.stdout ?? "" };
 }

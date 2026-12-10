@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, cp, rm, readFile, chmod, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildInputClaims, validateBuildInputs, verifySourceTree, TOOLCHAINS, COMPONENTS, sourceBuildPathPolicy, sourcePathRemapFlags } from "./build-inputs.mjs";
 import { digest, identity, inventoryTree, seal, sourceResourcePlans } from "./candidate-provenance.mjs";
 import { TARGETS, CANDIDATE_VERSION } from "./platform-targets.mjs";
@@ -1005,38 +1006,57 @@ test("parseNativeBuildArgs and buildNativeCandidate enforce nativeRuntime and pr
   );
 });
 
-test("source resource preparation runs preparation then sidecar verification for the document's mode", async t => {
+test("source resource preparation runs build-app's checks, preparation and sidecar verification", async t => {
   const { parseSourcePrepareArgs, prepareSourceResources } = await import("./source-prepare-resources.mjs");
-  assert.throws(() => parseSourcePrepareArgs([]), /--build-inputs is required/);
-  assert.throws(() => parseSourcePrepareArgs(["--build-inputs"]), /requires a value/);
-  assert.throws(() => parseSourcePrepareArgs(["--build-inputs", "a", "--build-inputs", "b"]), /Duplicate/);
-  assert.throws(() => parseSourcePrepareArgs(["--step", "scene"]), /Unknown option/);
-  assert.equal(parseSourcePrepareArgs(["--build-inputs", "/x/inputs.json", "--studio-root", "/x/app"]).studioRoot, "/x/app");
+  assert.throws(() => parseSourcePrepareArgs([]), /Usage/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs"]), /Usage/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs", "--x"]), /requires a value/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs", "a", "--build-inputs", "b"]), /Usage/);
+  assert.throws(() => parseSourcePrepareArgs(["--build-inputs", "a", "--studio-root", "/x/app"]), /Usage/);
+  assert.deepEqual(parseSourcePrepareArgs(["--build-inputs", "/x/inputs.json"]), { buildInputs: "/x/inputs.json" });
 
   const { root, inputs } = await fixture(t);
+  const studioRoot = join(root, "app");
+  const writeSidecarTarget = async target => {
+    await mkdir(join(studioRoot, "src-tauri/sidecar-payload"), { recursive: true });
+    await writeFile(join(studioRoot, "src-tauri/sidecar-payload/manifest.json"), JSON.stringify({ target }));
+  };
+  const verifier = join(dirname(fileURLToPath(import.meta.url)), "sidecar-verify.mjs");
   const saved = process.env.NEBULAR_BUILD_MODE;
   t.after(() => { if (saved === undefined) delete process.env.NEBULAR_BUILD_MODE; else process.env.NEBULAR_BUILD_MODE = saved; });
   for (const mode of ["portable-source", "nix-source"]) {
     const path = join(root, `${mode}.json`);
     await writeFile(path, JSON.stringify({ ...inputs, mode }));
     const calls = [];
-    delete process.env.NEBULAR_BUILD_MODE;
-    const receipt = await prepareSourceResources({ buildInputs: path, studioRoot: join(root, "app") }, {
-      prepare: async options => { calls.push(["prepare", options]); return { status: "prepared" }; },
+    const hooks = {
+      studioRoot, hostTriple: inputs.target,
+      preflight: (checked, authority) => { calls.push(["preflight", checked, authority.target.triple]); },
+      prepare: async options => { calls.push(["prepare", options]); await writeSidecarTarget(inputs.target); return { status: "prepared" }; },
       verify: (args, env) => { calls.push(["verify", args, env.NEBULAR_BUILD_MODE, env.NEBULAR_BUILD_INPUTS]); },
-    });
+    };
+    delete process.env.NEBULAR_BUILD_MODE;
+    const receipt = await prepareSourceResources({ buildInputs: path }, hooks);
     assert.deepEqual(receipt, { mode, target: inputs.target, sourceCandidate: inputs.source.identity, status: "prepared" });
     assert.deepEqual(calls, [
-      ["prepare", { studioRoot: join(root, "app"), buildInputs: path }],
-      ["verify", [join(root, "app", "tools/sidecar-verify.mjs"), "--mode", mode, "--build-inputs", path], mode, path],
+      ["preflight", studioRoot, inputs.target],
+      ["prepare", { studioRoot, buildInputs: path }],
+      ["verify", [verifier, "--mode", mode, "--build-inputs", path], mode, path],
     ]);
+
+    const untouched = { ...hooks, preflight: () => assert.fail("preflight ran"), prepare: async () => assert.fail("prepare ran") };
     process.env.NEBULAR_BUILD_MODE = mode === "nix-source" ? "portable-source" : "nix-source";
-    let prepared = false;
-    await assert.rejects(prepareSourceResources({ buildInputs: path, studioRoot: root }, {
-      prepare: async () => { prepared = true; }, verify: () => {} }), /does not match the build inputs/);
-    assert.equal(prepared, false);
+    await assert.rejects(prepareSourceResources({ buildInputs: path }, untouched), /does not match the build inputs/);
+    delete process.env.NEBULAR_BUILD_MODE;
+    const otherHost = inputs.target === "x86_64-unknown-linux-gnu" ? "aarch64-apple-darwin" : "x86_64-unknown-linux-gnu";
+    await assert.rejects(prepareSourceResources({ buildInputs: path }, { ...untouched, hostTriple: otherHost }), /Source build target mismatch/);
+    await assert.rejects(prepareSourceResources({ buildInputs: path }, {
+      ...hooks, preflight: () => { throw new Error("rustc 1.97.0 refused"); }, prepare: async () => assert.fail("prepare ran"),
+    }), /rustc 1.97.0 refused/);
+    await assert.rejects(prepareSourceResources({ buildInputs: path }, {
+      ...hooks, prepare: async () => { await writeSidecarTarget(otherHost); return {}; }, verify: () => assert.fail("verify ran"),
+    }), /Prepared sidecar target does not match/);
   }
-  delete process.env.NEBULAR_BUILD_MODE;
-  await assert.rejects(prepareSourceResources({ buildInputs: join(root, "nix-source.json"), studioRoot: root }, {
-    prepare: async () => ({}), verify: () => { throw new Error("Sidecar verification failed"); } }), /Sidecar verification failed/);
+  await assert.rejects(prepareSourceResources({ buildInputs: join(root, "nix-source.json") }, {
+    studioRoot, hostTriple: inputs.target, preflight: () => {}, prepare: async () => { await writeSidecarTarget(inputs.target); return {}; },
+    verify: () => { throw new Error("Sidecar verification failed"); } }), /Sidecar verification failed/);
 });
