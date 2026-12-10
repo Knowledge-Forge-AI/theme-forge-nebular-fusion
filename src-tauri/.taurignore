@@ -1,0 +1,15 @@
+# The Tauri CLI looks for the frontend's package.json below its working directory.
+# These directories are prepared application resources and build outputs, some of
+# which contain a package.json; none of them is the frontend. With them ignored, a
+# build started from src-tauri/ (for example nixpkgs cargo-tauri.hook) resolves the
+# frontend to the application root, as a build started there does.
+binaries/
+gen/
+target/
+sidecar-payload/
+loom-payload/
+loom-adapter/
+solar-sail-payload/
+solar-sail-adapter/
+scene-payload/
+release-notices/
