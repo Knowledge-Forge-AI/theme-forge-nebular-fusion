@@ -40,11 +40,11 @@ So a staged runtime that differed from the recorded one went through the receipt
 
 - A build whose shipped sidecar runtime is not the recorded runtime, or whose recorded runtime is not the identity its mode admits, gets no receipt.
 - A `portable-source` receipt can now be produced only with the official runtime bytes. The prepared-preview receipt test therefore also needs the authentic cached Darwin Node (`.outbox/authenticated-inputs/node`), and is skipped without it, as it is already skipped without its other external inputs.
-- Consumers of `build-receipt.json` must accept `nebular-build-receipt-v2`. In this repository those are `verify-produced-output.mjs` and the receipt tests. Distribution packages that read the receipt schema must follow.
+- Consumers of `build-receipt.json` must accept `nebular-build-receipt-v2`. In this repository those are `verify-produced-output.mjs` and the receipt tests. Outside it, Theme Forge Stellar Burst's Nebular release tooling (`tools/ci/prepare-nebular-portable.mjs`, `tools/ci/nebular_portable_driver.py`, `tools/ci/qualify-nix-packaging.mjs`) required exactly v1 and its key list. Burst must accept v2 before this change lands, or it rejects every new Nebular build. Distribution packages that read the receipt schema must follow too.
 - A host-target `nix-source` receipt runs the recorded runtime once more, to measure it. Measurement already happens in sidecar and resource preparation.
 
 This decision would be wrong if:
 
 - a supported build ships a sidecar runtime that is not a byte copy of the recorded runtime, for example because bundling re-signs it. The receipt already required the staged and shipped bytes to be equal, and the pin invariants required the staged copy to equal the packaged runtime, so no supported build does this today;
 - a `nix-source` cross build should embed a distribution runtime for its target. That needs a way to measure a runtime that cannot run on the build host, and a new decision;
-- some consumer reads a receipt from an earlier build and needs v1 to validate. None in this repository does.
+- some consumer reads a receipt from an earlier build and needs v1 to validate here. None in this repository does; Burst keeps its own v1 checks for existing release evidence.
