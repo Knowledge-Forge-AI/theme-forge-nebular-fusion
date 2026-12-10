@@ -2,7 +2,7 @@
 // Single source of truth for the official Node 22.23.5 embedded sidecar runtime.
 import { createHash } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, unlinkSync, writeFileSync, writeSync,
+  closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, unlinkSync, writeFileSync, writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
@@ -340,6 +340,100 @@ export function validateLinuxPortableNode(executablePath, targetTriple) {
     target: targetTriple,
     probed,
   };
+}
+
+// nix-source builds embed the Node.js that the build itself uses (ADR 0034). Its bytes are not the
+// official release, so it is admitted by policy and measured instead of being compared with the table
+// above: same major line as the official runtime, at least the product engines floor, N-API 10, and the
+// build target's platform and architecture. The measured version, V8, digest and size then bind every
+// consumer (sidecar manifest, Scene binding, source-build pins) exactly as the official values do.
+export const NIX_SOURCE_NODE_POLICY = Object.freeze({
+  major: Number(EXPECTED_NODE_VERSION.split(".")[0]),
+  minimum: "22.23.2",
+  napi: "10",
+});
+const NIX_SOURCE_PROBE_SCRIPT = "JSON.stringify({node:process.versions.node,v8:process.versions.v8,napi:process.versions.napi,arch:process.arch,platform:process.platform})";
+/** @typedef {Readonly<{target: string, version: string, v8: string, napi: string, sha256: string, size: number}>} NixSourceRuntime */
+/** @type {WeakSet<object>} */
+const nixSourceRuntimes = new WeakSet();
+
+/** @param {string} version @returns {number[] | null} */
+function releaseParts(version) {
+  const match = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/.exec(version);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/**
+ * Measures the Node.js runtime a nix-source build embeds and checks it against NIX_SOURCE_NODE_POLICY.
+ * The runtime must be runnable on this host: a nix-source cross target keeps the official runtime.
+ * @param {string} executablePath
+ * @param {string} targetTriple
+ * @returns {NixSourceRuntime}
+ */
+export function measureNixSourceRuntime(executablePath, targetTriple) {
+  const target = NODE_RELEASE_IDENTITY.targets?.[targetTriple];
+  if (!target) throw new Error(`No Node runtime target for ${targetTriple}`);
+  if (process.platform !== target.platform || process.arch !== target.arch) {
+    throw new Error(`nix-source Node runtime for ${targetTriple} cannot be measured on ${process.platform}/${process.arch}`);
+  }
+  const label = "nix-source Node runtime";
+  // Package managers expose Node through a link (nixpkgs bin/node). The link is resolved once; the
+  // regular file it names is then opened, executed and re-checked by that resolved path.
+  const resolvedPath = realpathSync(executablePath);
+  const { fd, stat } = openRegular(resolvedPath, label);
+  try {
+    const bytes = readDescriptor(fd, stat, resolvedPath, label);
+    const probe = spawnSync(resolvedPath, ["-p", NIX_SOURCE_PROBE_SCRIPT], {
+      encoding: "utf8", env: { LANG: "C", LC_ALL: "C", TZ: "UTC" }, timeout: 10_000, maxBuffer: 4096,
+    });
+    if (probe.status !== 0 || probe.error) throw new Error(`Failed to probe ${label} at ${resolvedPath}`);
+    requireUnchangedAfterUse(fd, stat, resolvedPath, label);
+    /** @type {{node: unknown, v8: unknown, napi: unknown, arch: unknown, platform: unknown}} */
+    let data;
+    try { data = JSON.parse(probe.stdout.trim()); } catch { throw new Error(`${label} probe emitted invalid JSON`); }
+    const parts = typeof data.node === "string" ? releaseParts(data.node) : null;
+    const floor = /** @type {number[]} */ (releaseParts(NIX_SOURCE_NODE_POLICY.minimum));
+    const atLeastFloor = parts !== null
+      && (parts[1] > floor[1] || (parts[1] === floor[1] && parts[2] >= floor[2]));
+    if (parts === null || parts[0] !== NIX_SOURCE_NODE_POLICY.major || !atLeastFloor
+        || data.napi !== NIX_SOURCE_NODE_POLICY.napi
+        || typeof data.v8 !== "string" || !/^[0-9A-Za-z.-]{1,64}$/.test(data.v8)
+        || data.platform !== target.platform || data.arch !== target.arch) {
+      throw new Error(`${label} is outside the nix-source policy (Node ${NIX_SOURCE_NODE_POLICY.major}.x >= ${NIX_SOURCE_NODE_POLICY.minimum}, N-API ${NIX_SOURCE_NODE_POLICY.napi}, ${target.platform}/${target.arch}): ${probe.stdout.trim()}`);
+    }
+    /** @type {NixSourceRuntime} */
+    const runtime = Object.freeze({
+      target: targetTriple, version: /** @type {string} */ (data.node), v8: data.v8, napi: data.napi,
+      sha256: sha256(bytes), size: bytes.length,
+    });
+    nixSourceRuntimes.add(runtime);
+    return runtime;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** @param {unknown} runtime @returns {runtime is NixSourceRuntime} */
+export function isNixSourceRuntime(runtime) {
+  return typeof runtime === "object" && runtime !== null && nixSourceRuntimes.has(runtime);
+}
+
+/**
+ * The runtime identity a consumer must bind: the measured nix-source runtime when one is given,
+ * otherwise the official release for the target.
+ * @param {string} targetTriple
+ * @param {NixSourceRuntime | null | undefined} [nixRuntime]
+ * @returns {{version: string, v8: string, sha256: string, size: number} | null}
+ */
+export function expectedRuntimeIdentity(targetTriple, nixRuntime) {
+  if (nixRuntime !== undefined && nixRuntime !== null) {
+    if (!isNixSourceRuntime(nixRuntime)) throw new Error("Unmeasured nix-source Node runtime");
+    if (nixRuntime.target !== targetTriple) return null;
+    return { version: nixRuntime.version, v8: nixRuntime.v8, sha256: nixRuntime.sha256, size: nixRuntime.size };
+  }
+  const official = NODE_RELEASE_IDENTITY.targets?.[targetTriple];
+  if (!official) return null;
+  return { version: EXPECTED_NODE_VERSION, v8: EXPECTED_V8_VERSION, sha256: official.executableSha256, size: official.executableSize };
 }
 
 /**

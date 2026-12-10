@@ -15,6 +15,7 @@ import { prepareScenePayload, sceneBinding, validateStructuredSceneBinding } fro
 import { generateReleaseNotices } from "./release-notices.mjs";
 import { loadBuildInputs, validateBuildInputs } from "./build-inputs.mjs";
 import { FRAMED_SCENE_BINDING, prepareFramedScenePayload, verifyFramedScenePayload } from "./framed-scene-prepare.mjs";
+import { measureNixSourceRuntime } from "./node-runtime-authority.mjs";
 import { canonical, identity, inventoryTree, digest } from "./candidate-provenance.mjs";
 
 // Preview members are opened before leaf metadata is trusted.  O_NONBLOCK is
@@ -540,6 +541,7 @@ export function resolveRuntimeNodePaths(authority) {
  * @param {SceneReceipt} params.sceneReceipt
  * @param {string} [params.framedScenePayloadDir]
  * @param {string} params.packagedRuntimeNodePath
+ * @param {import("./node-runtime-authority.mjs").NixSourceRuntime | null} [params.nixRuntime]
  * @param {string} params.loomPayloadDir
  * @param {string} [params.stagedExternalBinPath]
  * @param {SolarSailBuildPin} [params.solarPin]
@@ -553,6 +555,7 @@ export async function assembleSourceBuildPins({
   sceneReceipt,
   framedScenePayloadDir,
   packagedRuntimeNodePath,
+  nixRuntime = null,
   loomPayloadDir,
   stagedExternalBinPath,
   solarPin,
@@ -587,12 +590,12 @@ export async function assembleSourceBuildPins({
       if (!framedScenePayloadDir) {
         throw new Error("Framed Scene payload directory is required");
       }
-      await verifyFramedScenePayload(framedScenePayloadDir, sceneReceipt, sourceCandidate);
+      await verifyFramedScenePayload(framedScenePayloadDir, sceneReceipt, sourceCandidate, { nixRuntime });
     } else {
       if (framedScenePayloadDir !== undefined) {
         throw new Error("Stock Scene receipt cannot carry a framed payload directory");
       }
-      validateStructuredSceneBinding(sceneReceipt, { sourceCandidate });
+      validateStructuredSceneBinding(sceneReceipt, { sourceCandidate, nixRuntime });
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -727,6 +730,11 @@ export async function prepareAppResources(options = {}) {
     } = options._testOverrides || {};
 
     const { buildTimeNodePath, packagedRuntimeNodePath } = resolveRuntimeNodePaths(authority);
+    // A nix-source build for this host embeds its own Node, measured once here and bound by every
+    // consumer (ADR 0034). Cross targets and portable-source keep the official release identity.
+    const nixRuntime = authority.inputs.mode === "nix-source"
+      && authority.target.os === process.platform && authority.target.cpu === process.arch
+      ? measureNixSourceRuntime(packagedRuntimeNodePath, authority.target.triple) : null;
 
     receipts.sidecar = await doPrepareSidecar({ studioRoot, repositoryRoot: studioRoot,
       nodePath: packagedRuntimeNodePath, sourceIdentity: authority.inputs.source.identity,
@@ -768,9 +776,11 @@ export async function prepareAppResources(options = {}) {
       ? await prepareFramedScenePayload({
         inputsRoot: framedScene.root, manifest: framedScene.manifest, expectedSha256: framedScene.manifestSha256,
         node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: validatedAuthority.claims.sourceCandidate,
+        nixRuntime,
       })
       : await doPrepareScene({ studioRoot, burstRoot: authority.roots.burst,
-        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: authority.inputs.source.identity });
+        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: authority.inputs.source.identity,
+        ...(nixRuntime ? { nixRuntime } : {}) });
     receipts.scene = sceneReceipt;
 
     const sidecarManifest = JSON.parse(readFileSync(join(studioRoot, "src-tauri/sidecar-payload/manifest.json"), "utf8"));
@@ -783,6 +793,7 @@ export async function prepareAppResources(options = {}) {
       sceneReceipt,
       ...(framedScene && { framedScenePayloadDir: sceneDestination }),
       packagedRuntimeNodePath,
+      nixRuntime,
       loomPayloadDir: join(studioRoot, "src-tauri/loom-payload"),
       stagedExternalBinPath: stagedExternalBin,
       solarPin,

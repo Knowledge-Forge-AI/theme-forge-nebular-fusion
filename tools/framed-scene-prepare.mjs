@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { NODE_RELEASE_IDENTITY } from "./node-runtime-authority.mjs";
+import { NODE_RELEASE_IDENTITY, expectedRuntimeIdentity } from "./node-runtime-authority.mjs";
 import { sceneRuntimeIdentity, SCENE_ROOT_PACKAGE_TEXT } from "./scene-prepare.mjs";
 
 export const FRAMED_SCENE_BINDING = "tfsb.nebular-framed-scene-binding-v1";
@@ -65,10 +65,12 @@ function manifestFiles(files, provenanceAllowed) {
   return bytes;
 }
 
-function runtimePin(target) {
+// A nix-source build pins its own measured runtime (ADR 0034) in place of the official release.
+function runtimePin(target, nixRuntime = null) {
   requireBinding(typeof target === "string" && Object.hasOwn(NODE_RELEASE_IDENTITY.targets, target), "Framed Scene runtime target refused");
-  const authority = NODE_RELEASE_IDENTITY.targets[target];
-  return { version: NODE_RELEASE_IDENTITY.version, target, sha256: authority.executableSha256, bytes: authority.executableSize };
+  const expected = expectedRuntimeIdentity(target, nixRuntime);
+  requireBinding(expected !== null, "Framed Scene runtime target does not match the measured Node");
+  return { version: expected.version, target, sha256: expected.sha256, bytes: expected.size };
 }
 
 async function requireDirectoryAncestry(path) {
@@ -137,7 +139,7 @@ function equalFiles(left, right) {
     file.path === right[index].path && file.bytes === right[index].bytes && file.sha256 === right[index].sha256);
 }
 
-export function validateFramedSceneBinding(binding, sourceCandidate) {
+export function validateFramedSceneBinding(binding, sourceCandidate, nixRuntime = null) {
   requireBinding(exact(binding, ["schema", "wireProtocol", "sourceIdentity", "manifestSha256", "coreArchiveSha256",
     "node", "runtime", "adapterSha256", "files", "inventory", "fileCount", "bytes", "sha256"]),
   "Framed Scene receipt fields refused");
@@ -145,7 +147,7 @@ export function validateFramedSceneBinding(binding, sourceCandidate) {
     && validDigest(sourceCandidate) && binding.sourceIdentity === sourceCandidate
     && validDigest(binding.manifestSha256) && validDigest(binding.coreArchiveSha256),
   "Framed Scene source authority mismatch");
-  const node = runtimePin(binding.node?.target);
+  const node = runtimePin(binding.node?.target, nixRuntime);
   for (const pin of [binding.node, binding.runtime]) {
     requireBinding(exact(pin, Object.keys(node)) && Object.keys(node).every(key => pin[key] === node[key]),
       "Framed Scene runtime pin mismatch");
@@ -178,11 +180,11 @@ export async function readFramedSceneManifest(path, {manifestSha256, coreArchive
   return manifest;
 }
 
-export async function prepareFramedScenePayload({ inputsRoot, destination, node, manifest, expectedSha256, sourceIdentity }) {
+export async function prepareFramedScenePayload({ inputsRoot, destination, node, manifest, expectedSha256, sourceIdentity, nixRuntime = null }) {
   const input = parseFramedSceneInput(manifest, expectedSha256, sourceIdentity);
-  const nodePin = runtimePin(input.target);
+  const nodePin = runtimePin(input.target, nixRuntime);
   const runtime = await checkedBytes(node, nodePin.bytes);
-  requireBinding(sceneRuntimeIdentity(runtime, {node: nodePin}).target === input.target
+  requireBinding(sceneRuntimeIdentity(runtime, {node: nodePin}, nixRuntime).target === input.target
     && runtime.length === nodePin.bytes && hash(runtime) === nodePin.sha256, "Framed Scene Node identity mismatch");
   const root = resolve(inputsRoot);
   await validateInventory(root, input.files);
@@ -237,20 +239,20 @@ export async function prepareFramedScenePayload({ inputsRoot, destination, node,
 
 
 export async function verifyFramedSceneBuildPin(payload, binding, authority) {
-  const { claim, manifest, sourceIdentity, target } = authority;
+  const { claim, manifest, sourceIdentity, target, nixRuntime = null } = authority;
   const authored = parseFramedSceneInput(manifest, claim.manifestSha256, sourceIdentity);
-  validateFramedSceneBinding(binding, sourceIdentity);
+  validateFramedSceneBinding(binding, sourceIdentity, nixRuntime);
   requireBinding(authored.target === target && binding.node.target === target
     && authored.coreArchiveSha256 === claim.coreArchiveSha256
     && binding.coreArchiveSha256 === claim.coreArchiveSha256
     && binding.manifestSha256 === claim.manifestSha256
     && equalFiles(binding.files.filter(file => file.path !== PROVENANCE), authored.files),
   "Framed Scene build pin disagrees with the admitted manifest");
-  await verifyFramedScenePayload(payload, binding, sourceIdentity);
+  await verifyFramedScenePayload(payload, binding, sourceIdentity, { nixRuntime });
 }
 
-export async function verifyFramedScenePayload(payload, binding, sourceCandidate) {
-  validateFramedSceneBinding(binding, sourceCandidate);
+export async function verifyFramedScenePayload(payload, binding, sourceCandidate, { nixRuntime = null } = {}) {
+  validateFramedSceneBinding(binding, sourceCandidate, nixRuntime);
   const root = resolve(payload);
   await validateInventory(root, binding.files);
   for (const file of binding.files) {

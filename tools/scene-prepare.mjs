@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, lstat, readdir, copyFile, open, cp, rm } fr
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SCENE_MEMBERS } from "./scene-input-build.mjs";
-import { NODE_RELEASE_IDENTITY } from "./node-runtime-authority.mjs";
+import { expectedRuntimeIdentity } from "./node-runtime-authority.mjs";
 
 /** @typedef {{ path: string, bytes: number, sha256: string }} SceneFile */
 /** @typedef {{ version: string, target: string, sha256: string, bytes: number }} SceneRuntimeBinding */
@@ -52,7 +52,8 @@ import { NODE_RELEASE_IDENTITY } from "./node-runtime-authority.mjs";
  * }} SceneBindingInput
  */
 
-/** @typedef {{ sourceCandidate?: string }} SceneBindingValidationOptions */
+/** @typedef {import("./node-runtime-authority.mjs").NixSourceRuntime} NixSourceRuntime */
+/** @typedef {{ sourceCandidate?: string, nixRuntime?: NixSourceRuntime | null }} SceneBindingValidationOptions */
 /** @typedef {{
  *   archive: string,
  *   node: string,
@@ -68,6 +69,7 @@ import { NODE_RELEASE_IDENTITY } from "./node-runtime-authority.mjs";
  *   sourceIdentity?: string,
  *   xmldomRoot?: string,
  *   tomlRoot?: string,
+ *   nixRuntime?: NixSourceRuntime | null,
  * }} SceneFromSourceOptions */
 
 const studio=resolve(dirname(fileURLToPath(import.meta.url)),"..");
@@ -140,7 +142,7 @@ function isPositiveInteger(value) {
 }
 
 /** @param {SceneBindingInput} binding @param {SceneBindingValidationOptions} [options] @returns {SceneBindingInput} */
-export function validateStructuredSceneBinding(binding,{sourceCandidate}={}) {
+export function validateStructuredSceneBinding(binding,{sourceCandidate,nixRuntime}={}) {
   if(!hasExactKeys(binding,["schema","engineSchema","capability","compatibility","compilerLevel","metadataVersion","sha256","bytes","sourceTreeDigest","sourceIdentity","runtime","node","adapterSha256","files","inventory","fileCount"])) {
     throw new Error("Scene structured-source binding contains unexpected fields");
   }
@@ -199,9 +201,9 @@ export function validateStructuredSceneBinding(binding,{sourceCandidate}={}) {
     || binding.runtime.sha256!==binding.node.sha256 || binding.runtime.bytes!==binding.node.bytes) {
     throw new Error("Scene structured-source runtime receipt is inconsistent");
   }
-  const nodeAuthority=NODE_RELEASE_IDENTITY.targets[binding.node.target];
-  if(!nodeAuthority || binding.node.version!==NODE_RELEASE_IDENTITY.version
-    || binding.node.sha256!==nodeAuthority.executableSha256 || binding.node.bytes!==nodeAuthority.executableSize) {
+  const nodeAuthority=expectedRuntimeIdentity(binding.node.target,nixRuntime);
+  if(!nodeAuthority || binding.node.version!==nodeAuthority.version
+    || binding.node.sha256!==nodeAuthority.sha256 || binding.node.bytes!==nodeAuthority.size) {
     throw new Error("Scene structured-source runtime receipt does not match the maintained Node authority");
   }
   const required=new Map(binding.files.map(file=>[file.path,file]));
@@ -290,31 +292,33 @@ function runtimeTriple(bytes) {
 // build target. The binding pins that runtime for its own target; every other target runs the same Node
 // release, whose executable identity comes from the maintained runtime authority. A binding that
 // disagrees with the authority for its own target fails.
-/** @param {Buffer} runtime @param {SceneBindingInput} [binding] @returns {{ target: string, sha256: string, bytes: number }} */
-export function sceneRuntimeIdentity(runtime, binding = sceneBinding) {
+// A nix-source build binds its own measured runtime (ADR 0034) in place of the official release.
+/** @param {Buffer} runtime @param {SceneBindingInput} [binding] @param {NixSourceRuntime | null} [nixRuntime] @returns {{ target: string, sha256: string, bytes: number }} */
+export function sceneRuntimeIdentity(runtime, binding = sceneBinding, nixRuntime = null) {
   const target = runtimeTriple(runtime);
-  const authority = NODE_RELEASE_IDENTITY.targets[target];
-  if (!authority || binding.node?.version !== NODE_RELEASE_IDENTITY.version) throw new Error("Scene Node identity mismatch");
+  const expected = expectedRuntimeIdentity(target, nixRuntime);
+  if (nixRuntime && !expected) throw new Error("Scene nix-source runtime target does not match the measured Node");
+  if (!expected || binding.node?.version !== expected.version) throw new Error("Scene Node identity mismatch");
   if (typeof binding.sourceIdentity === "string" && binding.node?.target !== target) {
     throw new Error("Scene structured-source runtime target does not match the authenticated Node");
   }
   if (binding.node.target === target) {
-    if (binding.node.sha256 !== authority.executableSha256 || binding.node.bytes !== authority.executableSize) throw new Error("Scene binding disagrees with the Node runtime authority");
+    if (binding.node.sha256 !== expected.sha256 || binding.node.bytes !== expected.size) throw new Error("Scene binding disagrees with the Node runtime authority");
     return { target, sha256: binding.node.sha256, bytes: binding.node.bytes };
   }
-  return { target, sha256: authority.executableSha256, bytes: authority.executableSize };
+  return { target, sha256: expected.sha256, bytes: expected.size };
 }
 
 /** @param {string} payload @param {string} node @param {SceneBindingInput} [binding] @returns {Promise<{ schema: string, inputSha256: string | undefined, adapterSha256: string | undefined, nodeSha256: string, nodeTarget: string, files: number, capability: string }>} */
-export async function verifyScenePayload(payload,node,binding=sceneBinding) {
+export async function verifyScenePayload(payload,node,binding=sceneBinding,{nixRuntime=null}={}) {
   if(binding.capability!=="0.5-development") throw new Error("Scene binding capability must be 0.5-development");
   if(binding.engineSchema!=="tfsb.vector-scene-v1") throw new Error("Scene binding must be SVG-only vector scene");
   const isStructuredSource = Array.isArray(binding.inventory) || typeof binding.sourceIdentity === "string";
   if (isStructuredSource) {
-    validateStructuredSceneBinding(binding);
+    validateStructuredSceneBinding(binding,{nixRuntime});
   }
   const runtime=await readRegular(node,128*1024*1024);
-  const expected=sceneRuntimeIdentity(runtime,binding);
+  const expected=sceneRuntimeIdentity(runtime,binding,nixRuntime);
   if(runtime.length!==expected.bytes||digest(runtime)!==expected.sha256) throw new Error("Scene Node identity mismatch");
   /** @type {string[]} */
   const names=[];
@@ -406,6 +410,7 @@ export async function prepareSceneFromSource({
   sourceIdentity,
   xmldomRoot,
   tomlRoot,
+  nixRuntime = null,
 }) {
   const currentStudio = studioRoot ? resolve(studioRoot) : studio;
   if (!burstRoot) {
@@ -452,8 +457,8 @@ export async function prepareSceneFromSource({
   const runtimeBytes = await readRegular(nodePath, 128 * 1024 * 1024);
   const nodeSha256 = digest(runtimeBytes);
   const nodeTarget = runtimeTriple(runtimeBytes);
-  const nodeAuthority = NODE_RELEASE_IDENTITY.targets[nodeTarget];
-  if (!nodeAuthority || nodeSha256 !== nodeAuthority.executableSha256 || runtimeBytes.length !== nodeAuthority.executableSize) {
+  const nodeAuthority = expectedRuntimeIdentity(nodeTarget, nixRuntime);
+  if (!nodeAuthority || nodeSha256 !== nodeAuthority.sha256 || runtimeBytes.length !== nodeAuthority.size) {
     throw new Error("[SCENE_PREPARE_FAIL] Node runtime does not match maintained Scene runtime authority");
   }
 
@@ -626,13 +631,13 @@ export async function prepareSceneFromSource({
     sourceTreeDigest,
     sourceIdentity,
     runtime: {
-      version: NODE_RELEASE_IDENTITY.version,
+      version: nodeAuthority.version,
       target: nodeTarget,
       sha256: nodeSha256,
       bytes: runtimeBytes.length,
     },
     node: {
-      version: NODE_RELEASE_IDENTITY.version,
+      version: nodeAuthority.version,
       target: nodeTarget,
       sha256: nodeSha256,
       bytes: runtimeBytes.length,
@@ -643,7 +648,7 @@ export async function prepareSceneFromSource({
     fileCount: files.length,
   };
 
-  validateStructuredSceneBinding(actualBinding, { sourceCandidate: sourceIdentity });
+  validateStructuredSceneBinding(actualBinding, { sourceCandidate: sourceIdentity, nixRuntime });
   return actualBinding;
 }
 

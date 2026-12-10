@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { canonical, digest, identity, inventoryTree, seal, validateBuildReceipt, candidateProvenance } from "./candidate-provenance.mjs";
 import { validateBuildInputs } from "./build-inputs.mjs";
 import { verifyFramedSceneBuildPin } from "./framed-scene-prepare.mjs";
+import { measureNixSourceRuntime } from "./node-runtime-authority.mjs";
 import { inventoryNativePayload } from "./native-runtime.mjs";
 import {
   EXPECTED_PREVIEW_NORMALIZED_OUTPUT,
@@ -335,10 +336,14 @@ export async function produceBuildReceipt({
         || !resources.some(resource => resource.path === "scene-payload")) {
       throw new Error("Framed Scene receipt requires a bound scene resource in source-build-pins.json");
     }
+    // A host-target nix-source build pins its own measured runtime (ADR 0034).
+    const nixRuntime = inputs.mode === "nix-source" && authority.target.os === process.platform && authority.target.cpu === process.arch
+      ? measureNixSourceRuntime(join(studioRoot, "src-tauri", `${plan.externalBin[0]}-${inputs.target}`), inputs.target)
+      : null;
     await verifyFramedSceneBuildPin(
       join(studioRoot, "src-tauri", "scene-payload"), pinsContent.scene,
       { claim: authority.claims.framedScene, manifest: authority.framedScene.manifest,
-        sourceIdentity: authority.claims.sourceCandidate, target: authority.claims.target },
+        sourceIdentity: authority.claims.sourceCandidate, target: authority.claims.target, nixRuntime },
     );
   }
   if (pinsContent) {
