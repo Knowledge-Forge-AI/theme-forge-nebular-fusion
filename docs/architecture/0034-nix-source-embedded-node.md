@@ -24,7 +24,13 @@ The `nix-source` route already trusts the build host's toolchain. The compiler, 
    - at least the product `engines` floor (22.23.2);
    - N-API 10;
    - the target's platform and architecture.
-2. `measureNixSourceRuntime` probes that runtime once and records its version, V8, N-API, SHA-256 and size. Package-manager links such as nixpkgs `bin/node` are resolved once, and the regular file they name is then opened, executed and re-checked. The record is frozen and kept in a module-private registry; `expectedRuntimeIdentity` refuses a record that the registry did not issue.
+2. `measureNixSourceRuntime` measures that runtime and records its version, V8, N-API, SHA-256 and size:
+   - Package-manager links such as nixpkgs `bin/node` are resolved once; the regular file they name is opened and read through one descriptor.
+   - The file must be a native executable for the target: a 64-bit ARM64 Mach-O on Darwin, a 64-bit ELF for the target machine on Linux. A launcher script is refused, because its bytes would pin the script rather than the runtime.
+   - Linux executes the measured descriptor. Darwin cannot, so it executes the resolved path and re-checks that the path still names the measured file, as the official Darwin validator does; a replace-and-restore during the probe is not excluded there.
+   - The record is frozen and kept in a module-private registry; `expectedRuntimeIdentity` refuses a record that the registry did not issue.
+
+   Sidecar preparation and resource preparation each measure the runtime they embed. The source-build pin invariants require the sidecar manifest, the runtime file and the Scene binding to agree.
 3. Every consumer then binds the measured values exactly as it binds the official ones:
    - the native source authority;
    - the sidecar manifest's `runtime.version` and `runtime.v8`;
@@ -40,6 +46,7 @@ The `nix-source` route already trusts the build host's toolchain. The compiler, 
 - Official release bytes remain the only identity for published Nebular artifacts.
 - A security refresh of the official runtime, as in ADR 0033, does not reach `nix-source` builds; the distribution's Node package update does.
 - A cross `nix-source` build still needs the official runtime for its target.
+- The build receipt records the shipped runtime's digest, but does not compare it with the runtime the build-input document records; for a host-target `nix-source` framed Scene build it measures the staged runtime itself. Binding the receipt to the recorded runtime is follow-up work.
 
 This decision would be wrong if:
 

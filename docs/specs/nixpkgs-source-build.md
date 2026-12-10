@@ -1,7 +1,8 @@
 # nixpkgs source build of Nebular Fusion 0.8.0
 
-Status: accepted. The upstream changes listed below are implemented
-(issue #22); the nixpkgs package (NixOS/nixpkgs#564975) still carries the
+Status: the upstream changes listed below are implemented (issue #22). ADR
+0034, which records the first, is proposed and awaits acceptance. The nixpkgs
+package (NixOS/nixpkgs#564975) still carries the
 workarounds for 0.8.0 until it builds a release that contains them.
 
 ## Context
@@ -122,14 +123,21 @@ All five are implemented; ADR 0034 records the first.
    external Tauri CLI. Alternatively, document `cargo tauri build` with
    `NEBULAR_BUILD_MODE=nix-source` as a supported entry point. Implemented in
    `tools/build-toolchain-policy.mjs`: Rust at least `rust-version`, and an
-   external Tauri 2 CLI through `NEBULAR_TAURI_CLI`.
+   external Tauri 2 CLI through `NEBULAR_TAURI_CLI`. The external CLI is
+   admitted by path and `--version` output only; it is not recorded in the
+   build inputs or the receipt.
 3. Ship a maintained `tools/nix-prepare-resources.mjs`, or a documented CLI on
    `prepare-app-resources.mjs`, for the observations → build inputs →
    resources → sidecar-verify sequence. nixpkgs then calls one command instead
    of inline JavaScript. Implemented as
-   `node tools/source-prepare-resources.mjs --build-inputs <path>`. The
-   observations stay distribution-specific: they name the distribution's own
-   component and toolchain locations.
+   `node tools/source-prepare-resources.mjs --build-inputs <path>`. It runs
+   the checks `build-app.mjs` runs before Tauri: the host target, the
+   application version, the resource plan, and the Rust admission of change 2
+   for the `rustc` and `cargo` the build inputs record. It then prepares the
+   resources of its own checkout, checks the prepared sidecar's target and runs
+   sidecar verification. The Tauri CLI that the distribution runs afterwards is
+   the distribution's choice. The observations stay distribution-specific:
+   they name the distribution's own component and toolchain locations.
 4. Stop committing `src-tauri/solar-sail-payload/` to Git, or allow it in the
    projection, so the source checkout is its own clean projection. Implemented:
    the directory is no longer tracked and is ignored like `loom-payload/`.
