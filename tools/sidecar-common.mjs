@@ -24,6 +24,7 @@ import {
   EXPECTED_EXECUTABLE_SHA256,
   EXPECTED_EXECUTABLE_SIZE,
   EXPECTED_V8_VERSION,
+  measureNixSourceRuntime,
   validateDarwinPortableNode,
 } from "./node-runtime-authority.mjs";
 import { validateDarwinLinkage } from "./darwin-linkage-validator.mjs";
@@ -44,7 +45,7 @@ import { inventoryTree } from "./candidate-provenance.mjs";
  * @typedef {{ mode: "portable-source" | "nix-source", source: { identity: string }, components: { burst: AuthorityBurstComponent }, toolchains: AuthorityToolchains }} AuthorityInputs
  * @typedef {{ inputs: AuthorityInputs, roots: { burst: string }, tools: { compiler: string, node: string, embeddedRuntime?: string }, target: PlatformTarget }} ValidatedBuildAuthority
  * @typedef {{ [key: string]: unknown }} BuildInputs
- * @typedef {{ target: string, source: string, root: string, nativeSha256: string, nativeBytes: number, manifestSha256: string, prefix: string, runtimeSha256: string, runtimeBytes: number }} NativeAuthority
+ * @typedef {{ target: string, source: string, root: string, nativeSha256: string, nativeBytes: number, manifestSha256: string, prefix: string, runtimeSha256: string, runtimeBytes: number, runtime: import("./node-runtime-authority.mjs").NixSourceRuntime | null }} NativeAuthority
  * @typedef {{ inventorySha256: string, requestsSha256: string, resultsSha256: string }} ProtocolRecord
  * @typedef {{ "1.0": ProtocolRecord, "1.1": ProtocolRecord, "1.2": ProtocolRecord }} ProtocolMap
  * @typedef {keyof ProtocolMap} ProtocolVersion
@@ -326,8 +327,8 @@ function parseArgs(argv) {
   return values;
 }
 
-/** @param {string} nodePath @param {string | PlatformTarget} [target] @returns {{ node: string, v8: string, arch: string, platform: string }} */
-export function probeRuntime(nodePath, target = TARGETS[0]) {
+/** @param {string} nodePath @param {string | PlatformTarget} [target] @param {string} [expectedVersion] @returns {{ node: string, v8: string, arch: string, platform: string }} */
+export function probeRuntime(nodePath, target = TARGETS[0], expectedVersion = NODE_VERSION) {
   const probe = spawnSync(nodePath, ["-p", "JSON.stringify({node:process.versions.node,v8:process.versions.v8,arch:process.arch,platform:process.platform})"], {
     encoding: "utf8",
     env: { LANG: "C", LC_ALL: "C", TZ: "UTC" },
@@ -336,8 +337,8 @@ export function probeRuntime(nodePath, target = TARGETS[0]) {
   if (probe.status !== 0 || probe.error) throw new Error("the explicit Node runtime probe failed");
   const identity = JSON.parse(probe.stdout.trim());
   const effectiveTarget = resolveTarget(target);
-  if (identity.node !== NODE_VERSION || identity.arch !== effectiveTarget.cpu || identity.platform !== effectiveTarget.os) {
-    throw new Error(`the explicit Node runtime has the wrong version or target: expected ${NODE_VERSION} ${effectiveTarget.os}/${effectiveTarget.cpu}, got ${identity.node} ${identity.platform}/${identity.arch}`);
+  if (identity.node !== expectedVersion || identity.arch !== effectiveTarget.cpu || identity.platform !== effectiveTarget.os) {
+    throw new Error(`the explicit Node runtime has the wrong version or target: expected ${expectedVersion} ${effectiveTarget.os}/${effectiveTarget.cpu}, got ${identity.node} ${identity.platform}/${identity.arch}`);
   }
   return identity;
 }
@@ -860,6 +861,17 @@ export async function nativeHeaderIdentity(root) {
   return hash.digest("hex");
 }
 
+/**
+ * The measured nix-source runtime for a target this host can run, or null for a cross target.
+ * @param {string} runtimePath @param {string} targetTriple
+ * @returns {import("./node-runtime-authority.mjs").NixSourceRuntime | null}
+ */
+function nixRuntimeForTarget(runtimePath, targetTriple) {
+  const target = TARGETS.find((candidate) => candidate.triple === targetTriple);
+  if (!target || target.os !== process.platform || target.cpu !== process.arch) return null;
+  return measureNixSourceRuntime(runtimePath, targetTriple);
+}
+
 /** @param {BuildInputs} buildInputs @returns {Promise<NativeAuthority>} */
 export async function validateSourceBuiltNative(buildInputs) {
   const authority = normalizeValidatedBuildAuthority(await validateBuildInputs(buildInputs));
@@ -916,16 +928,23 @@ export async function validateSourceBuiltNative(buildInputs) {
   });
   if (probe.error || probe.status !== 0) throw new Error("Native Node identity unavailable");
   const runtime = JSON.parse(probe.stdout);
-  if (manifest.nodeVersion !== `v${NODE_VERSION}` || manifest.nodeVersion !== runtime.version
-      || major !== NODE_VERSION.split(".")[0] || manifest.nodeApiVersion !== "10" || runtime.napi !== manifest.nodeApiVersion) {
+  const runtimePath = tools.embeddedRuntime ?? tools.node;
+  // A host-target build embeds its own Node, admitted by policy and measured (ADR 0034). A cross
+  // target cannot run its runtime here and keeps the official release identity.
+  const measured = nixRuntimeForTarget(runtimePath, target.triple);
+  const expectedVersion = measured ? measured.version : NODE_VERSION;
+  if (manifest.nodeVersion !== `v${expectedVersion}` || manifest.nodeVersion !== runtime.version
+      || major !== expectedVersion.split(".")[0] || manifest.nodeApiVersion !== "10" || runtime.napi !== manifest.nodeApiVersion) {
     throw new Error("Native Node runtime/header/N-API mismatch");
   }
-  const runtimePath = tools.embeddedRuntime ?? tools.node;
   const runtimeBytes = await readFile(runtimePath);
+  if (measured && (sha256(runtimeBytes) !== measured.sha256 || runtimeBytes.length !== measured.size)) {
+    throw new Error("Native Node runtime changed after it was measured");
+  }
   const result = Object.freeze({ target: target.triple, source: inputs.source.identity, root: roots.burst,
     nativeSha256: manifest.artifactSha256, nativeBytes: manifest.artifactBytes,
     manifestSha256: sha256(manifestBytes), prefix,
-    runtimeSha256: sha256(runtimeBytes), runtimeBytes: runtimeBytes.length });
+    runtimeSha256: sha256(runtimeBytes), runtimeBytes: runtimeBytes.length, runtime: measured });
   nativeAuthorities.add(result);
   return result;
 }
@@ -1022,8 +1041,8 @@ export function validateManifestShape(manifest, { testOnlyAllowNonProductionIden
       || (manifest.schemaVersion !== 1 && manifest.schemaVersion !== 2)
       || manifest.runtimeKind !== RUNTIME_KIND
       || manifest.entrypoint !== ENTRYPOINT
-      || manifest.runtime.version !== NODE_VERSION
-      || manifest.runtime.v8 !== EXPECTED_V8_VERSION
+      || manifest.runtime.version !== (nativeAuthority?.runtime?.version ?? NODE_VERSION)
+      || manifest.runtime.v8 !== (nativeAuthority?.runtime?.v8 ?? EXPECTED_V8_VERSION)
       || manifest.runtime.target !== manifest.target
       || manifest.runtime.mode !== 0o755
       || manifest.native.backend !== "native-addon-posix-openat-v1"
@@ -1151,7 +1170,7 @@ export async function prepareSidecar(options = {}) {
   let standaloneInputs = null;
   try {
     const nodeInfo = await requireRegular(effectiveNodePath);
-    const runtimeProbe = probeRuntime(effectiveNodePath, effectiveTarget);
+    const runtimeProbe = probeRuntime(effectiveNodePath, effectiveTarget, nativeAuthority?.runtime?.version ?? NODE_VERSION);
 
     let canonicalSourceIdentity = null;
     let baseCommit = null;
