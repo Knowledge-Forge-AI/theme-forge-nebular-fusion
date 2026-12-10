@@ -1487,6 +1487,13 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
         t.skip("NOT_RUN_INPUTS_MISSING: external previewModules or origin dist/neutral directory absent");
         return;
       }
+      // A portable-source receipt binds the official runtime (ADR 0035), so the shipped runtime must
+      // be the authentic cached Darwin Node.
+      const authNode = resolve(REPO_ROOT, ".outbox/authenticated-inputs/node");
+      if (!existsSync(authNode)) {
+        t.skip("NOT_RUN_INPUTS_MISSING: authentic cached Darwin Node runtime absent");
+        return;
+      }
       const sourceRoot = await buildProjectedPreviewSourceRoot(fixtureDir);
       const originNeutralCopy = join(fixtureDir, "origin-neutral-copy");
       await cp(AUTH_ORIGIN_NEUTRAL, originNeutralCopy, { recursive: true });
@@ -1534,7 +1541,7 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
 
       // Populate public/preview and 6-key source-build-pins.json on stageDir
       await cp(join(stageDir, "loom-preview-source/dist/neutral"), join(stageDir, "public/preview"), { recursive: true });
-      const runtimeBytes = Buffer.from("packaged-runtime-bytes");
+      const runtimeBytes = await readFile(authNode);
       const runtimeSha = digest(runtimeBytes);
       const validPins = {
         sourceCandidate: buildInputs.source.identity,
@@ -1586,7 +1593,7 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
       const cleanInputsForReceipt = structuredClone(buildInputs);
       delete cleanInputsForReceipt.execution;
       delete cleanInputsForReceipt.dependencies;
-      delete cleanInputsForReceipt.embeddedRuntime;
+      cleanInputsForReceipt.embeddedRuntime = { path: authNode, identity: runtimeSha };
       cleanInputsForReceipt.toolchains.systemLibraries = {
         path: join(sourceRoot, "tools"),
         identity: (await inventoryTree(join(sourceRoot, "tools"))).identity,
@@ -1611,7 +1618,9 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
       assert.ok(existsSync(join(outputDir, "prepared-preview-handoff.json")));
 
       // Verify build-receipt.json and candidate-provenance.json schemas and key sets remain unchanged
-      assert.equal(produced.receipt.schema, "nebular-build-receipt-v1");
+      assert.equal(produced.receipt.schema, "nebular-build-receipt-v2");
+      assert.equal(produced.receipt.runtime.identity, runtimeSha);
+      assert.equal(produced.receipt.runtime.admission, "official-release");
       assert.equal(produced.provenance.schema, "nebular-candidate-provenance-v1");
       assert.equal("preparedPreviewHandoff" in produced.receipt, false);
       assert.equal("preparedPreviewHandoff" in produced.provenance, false);

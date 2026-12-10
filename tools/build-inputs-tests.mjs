@@ -5,8 +5,8 @@ import { mkdtemp, mkdir, writeFile, cp, rm, readFile, chmod, symlink } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildInputClaims, validateBuildInputs, verifySourceTree, TOOLCHAINS, COMPONENTS, sourceBuildPathPolicy, sourcePathRemapFlags } from "./build-inputs.mjs";
-import { digest, identity, inventoryTree, seal, sourceResourcePlans } from "./candidate-provenance.mjs";
+import { buildInputClaims, validateBuildInputs, verifySourceTree, verifyBuildInputReceipt, TOOLCHAINS, COMPONENTS, sourceBuildPathPolicy, sourcePathRemapFlags } from "./build-inputs.mjs";
+import { digest, identity, inventoryTree, seal, sourceResourcePlans, validateBuildReceipt } from "./candidate-provenance.mjs";
 import { TARGETS, CANDIDATE_VERSION } from "./platform-targets.mjs";
 import { parseNativeBuildArgs, buildNativeCandidate, inspectAncestorCargoConfigs } from "./native-candidate-build.mjs";
 import { verifyProducedOutput } from "./verify-produced-output.mjs";
@@ -26,7 +26,9 @@ import {
   inventoryNativePayload,
 } from "./native-runtime.mjs";
 import { runOwnedBuild } from "./owned-build-process.mjs";
-import { produceBuildReceipt } from "./build-receipt.mjs";
+import { produceBuildReceipt, receiptRuntimeExpectation } from "./build-receipt.mjs";
+import { NODE_RELEASE_IDENTITY, isNixSourceRuntime } from "./node-runtime-authority.mjs";
+import { hostTarget, policyNode } from "../test/support/nix-source-node.mjs";
 import { createBuildSettings, normalizeCargoConfig, validateBuildSettings, buildSettingsClaims, inventoryPath, inventoryLocator } from "./build-settings.mjs";
 import { createBuildInputs } from "./create-build-inputs.mjs";
 
@@ -109,6 +111,40 @@ test("native command requires all arguments and matching native target before st
   await assert.rejects(buildNativeCandidate({ target: "linux-x64", buildInputs: path, output: join(root, "candidate") }), /target must match/);
 });
 
+// Records `bytes` as the build's embedded runtime. A synthetic runtime is neither the official
+// release nor measurable, so receipt tests supply the admitted identity through runtimeAuthority.
+async function recordRuntime(root, inputs, bytes, name = "embedded-runtime") {
+  const path = join(root, name);
+  await writeFile(path, bytes);
+  inputs.embeddedRuntime = { path, identity: digest(bytes) };
+}
+const admitted = (bytes, overrides = {}) => () => ({ admission: "nix-source-policy", version: "22.23.5",
+  v8: "12.4.254.21-node.57", sha256: digest(bytes), size: Buffer.byteLength(bytes), nixRuntime: null, ...overrides });
+
+// A darwin-layout staged and shipped tree whose sidecar runtime is `runtime`.
+async function receiptTree(t, runtime = "runtime") {
+  const { root, inputs } = await fixture(t);
+  const studioRoot = join(root, "stage"), payloadRoot = join(root, "payload");
+  const plan = inputs.source.resourcePlans[inputs.target];
+  for (const path of plan.resources) {
+    await mkdir(join(studioRoot, "src-tauri", path), { recursive: true });
+    await writeFile(join(studioRoot, "src-tauri", path, "resource"), path);
+    await mkdir(join(payloadRoot, "Theme Forge Nebular Fusion.app/Contents/Resources", path), { recursive: true });
+    await writeFile(join(payloadRoot, "Theme Forge Nebular Fusion.app/Contents/Resources", path, "resource"), path);
+  }
+  await mkdir(join(studioRoot, "src-tauri/binaries"));
+  await writeFile(join(studioRoot, "src-tauri", `${plan.externalBin[0]}-${inputs.target}`), runtime);
+  const bin = join(payloadRoot, "Theme Forge Nebular Fusion.app/Contents/MacOS");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "tfsb-studio-service"), runtime);
+  const bytes = Buffer.alloc(32); bytes.writeUInt32LE(0xfeedfacf, 0); bytes.writeUInt32LE(0x0100000c, 4);
+  await writeFile(join(bin, "theme-forge-nebular-fusion"), bytes, { mode: 0o755 });
+  inputs.mode = "nix-source";
+  let outputs = 0;
+  const output = async () => { const path = join(root, `receipt-${outputs++}`); await mkdir(path); return path; };
+  return { root, inputs, studioRoot, payloadRoot, output };
+}
+
 test("receipt producer inventories output, preparation and component authority", async t => {
   // Synthetic native header is a unit fixture, not application-build evidence.
   const { root, inputs } = await fixture(t);
@@ -129,7 +165,8 @@ test("receipt producer inventories output, preparation and component authority",
   const bytes = Buffer.alloc(32); bytes.writeUInt32LE(0xfeedfacf, 0); bytes.writeUInt32LE(0x0100000c, 4);
   await writeFile(join(bin, "theme-forge-nebular-fusion"), bytes, { mode: 0o755 });
   inputs.mode = "nix-source";
-  const produced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output });
+  await recordRuntime(root, inputs, "runtime");
+  const produced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output, runtimeAuthority: admitted("runtime") });
   assert.equal(produced.receipt.nativePayload, (await inventoryTree(payloadRoot)).identity);
   assert.equal(produced.provenance.receipt.identity, produced.receipt.identity);
   assert.equal(produced.receipt.preparation.identity, identity({ resources: produced.receipt.preparation.resources, externalBin: produced.receipt.preparation.externalBin }));
@@ -144,7 +181,7 @@ test("receipt producer inventories output, preparation and component authority",
   await writeFile(join(installed, "share/nebular/native/injected"), "drift");
   await assert.rejects(verifyProducedOutput(installed, TARGETS[0].system), /payload mismatch/);
   await writeFile(join(inputs.components.burst.root, "drift"), "changed");
-  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output }), /burst output inventory mismatch/);
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output, runtimeAuthority: admitted("runtime") }), /burst output inventory mismatch/);
 });
 
 test("produceBuildReceipt validates source-build-pins runtime matches externalBin", async t => {
@@ -168,6 +205,8 @@ test("produceBuildReceipt validates source-build-pins runtime matches externalBi
   const bytes = Buffer.alloc(32); bytes.writeUInt32LE(0xfeedfacf, 0); bytes.writeUInt32LE(0x0100000c, 4);
   await writeFile(join(bin, "theme-forge-nebular-fusion"), bytes, { mode: 0o755 });
   inputs.mode = "nix-source";
+  await recordRuntime(root, inputs, "runtime-bytes");
+  const runtimeAuthority = admitted("runtime-bytes");
 
   const runtimeSha = digest("runtime-bytes");
   const pinsPath = join(studioRoot, "src-tauri/source-build-pins.json");
@@ -178,7 +217,7 @@ test("produceBuildReceipt validates source-build-pins runtime matches externalBi
     scene: { node: { sha256: runtimeSha, bytes: 13 } },
     loom: { node: { sha256: runtimeSha, bytes: 13 } },
   }));
-  const validProduced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output });
+  const validProduced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output, runtimeAuthority });
   assert.ok(validProduced.receipt);
 
   // Divergent scene.node rejects
@@ -189,7 +228,7 @@ test("produceBuildReceipt validates source-build-pins runtime matches externalBi
   }));
   const output2 = join(root, "output2"); await mkdir(output2);
   await assert.rejects(
-    produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: output2 }),
+    produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: output2, runtimeAuthority }),
     /Source-build scene node pin does not match shipped externalBin/
   );
 
@@ -201,11 +240,106 @@ test("produceBuildReceipt validates source-build-pins runtime matches externalBi
   }));
   const output3 = join(root, "output3"); await mkdir(output3);
   await assert.rejects(
-    produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: output3 }),
+    produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: output3, runtimeAuthority }),
     /Source-build loom node pin does not match shipped externalBin/
   );
 });
 
+test("receipt binds the shipped runtime to the recorded runtime and its admitted identity (ADR 0035)", async t => {
+  const { root, inputs, studioRoot, payloadRoot, output } = await receiptTree(t);
+  await recordRuntime(root, inputs, "runtime");
+  const produced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime") });
+  assert.deepEqual(produced.receipt.runtime, { identity: digest("runtime"), size: 7, version: "22.23.5",
+    v8: "12.4.254.21-node.57", admission: "nix-source-policy" });
+  assert.equal(produced.receipt.schema, "nebular-build-receipt-v2");
+  verifyBuildInputReceipt(await validateBuildInputs(inputs), produced.receipt);
+
+  // The recorded runtime is checked against what shipped, not only the staged copy against the payload.
+  await recordRuntime(root, inputs, "other-runtime", "other-runtime");
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("other-runtime") }),
+    /Shipped sidecar runtime differs from the runtime recorded in build inputs/);
+  const drifted = await validateBuildInputs(inputs);
+  assert.throws(() => verifyBuildInputReceipt(drifted, produced.receipt), /receipt runtime mismatch/);
+
+  // The recorded runtime must be the identity its mode admits, digest and size.
+  await recordRuntime(root, inputs, "runtime");
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime", { sha256: digest("measured") }) }),
+    /Recorded sidecar runtime is not the measured nix-source runtime/);
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime", { size: 8 }) }),
+    /Recorded sidecar runtime is not the measured nix-source runtime/);
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime", { admission: "official-release" }) }),
+    /receipt runtime is not the official release for the target/);
+
+  // Without embeddedRuntime the build's own Node is the recorded runtime.
+  delete inputs.embeddedRuntime;
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime") }),
+    /Shipped sidecar runtime differs from the runtime recorded in build inputs/);
+  const nodeTree = await receiptTree(t, "node");
+  const fromNode = await produceBuildReceipt({ ...nodeTree, output: await nodeTree.output(), runtimeAuthority: admitted("node") });
+  assert.equal(fromNode.receipt.runtime.identity, nodeTree.inputs.toolchains.node.identity);
+});
+
+test("portable-source receipts bind the official runtime by default", async t => {
+  const { root, inputs, studioRoot, payloadRoot, output } = await receiptTree(t);
+  inputs.mode = "portable-source";
+  await recordRuntime(root, inputs, "runtime");
+  // No measurement happens: a synthetic runtime is refused as not the official release on every host.
+  await assert.rejects(produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output() }),
+    /Recorded sidecar runtime is not the official release/);
+});
+
+test("receipt runtime expectation follows build mode and target", async () => {
+  const official = triple => ({ admission: "official-release", version: NODE_RELEASE_IDENTITY.version, v8: NODE_RELEASE_IDENTITY.v8,
+    sha256: NODE_RELEASE_IDENTITY.targets[triple].executableSha256, size: NODE_RELEASE_IDENTITY.targets[triple].executableSize, nixRuntime: null });
+  const missing = join(tmpdir(), "nebular-receipt-runtime-not-measured");
+  for (const target of TARGETS) {
+    const host = target.os === process.platform && target.cpu === process.arch;
+    // portable-source never measures; a nix-source cross target keeps the official release.
+    assert.deepEqual(receiptRuntimeExpectation({ inputs: { mode: "portable-source" }, target, tools: { node: missing } }), official(target.triple));
+    if (!host) {
+      assert.deepEqual(receiptRuntimeExpectation({ inputs: { mode: "nix-source" }, target, tools: { node: missing } }), official(target.triple));
+    } else {
+      // A host-target nix-source build measures the recorded path, which here does not exist.
+      assert.throws(() => receiptRuntimeExpectation({ inputs: { mode: "nix-source" }, target, tools: { node: missing } }), /ENOENT/);
+    }
+  }
+});
+
+test("host-target nix-source receipt expectation measures the recorded runtime path", { skip: !policyNode && "no policy-admitted Node runtime on this host" }, async () => {
+  const target = TARGETS.find(candidate => candidate.triple === hostTarget);
+  const bytes = await readFile(policyNode);
+  for (const tools of [{ node: "/nonexistent/node", embeddedRuntime: policyNode }, { node: policyNode }]) {
+    const expected = receiptRuntimeExpectation({ inputs: { mode: "nix-source" }, target, tools });
+    assert.equal(expected.admission, "nix-source-policy");
+    assert.equal(expected.sha256, digest(bytes));
+    assert.equal(expected.size, bytes.length);
+    assert.ok(isNixSourceRuntime(expected.nixRuntime));
+    assert.equal(expected.version, expected.nixRuntime.version);
+  }
+});
+
+test("receipt validation refuses a runtime record that does not match the receipt", async t => {
+  const { root, inputs, studioRoot, payloadRoot, output } = await receiptTree(t);
+  await recordRuntime(root, inputs, "runtime");
+  const { receipt } = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output: await output(), runtimeAuthority: admitted("runtime") });
+  const { schema, identity: _identity, ...body } = receipt;
+  const resealed = changes => seal(schema, { ...body, ...changes });
+  assert.ok(validateBuildReceipt(resealed({}), inputs.source));
+  assert.throws(() => validateBuildReceipt(resealed({ runtime: { ...body.runtime, identity: digest("other") } }), inputs.source),
+    /runtime does not match the shipped sidecar runtime/);
+  // A validator without the runtime authority accepts the label; verifyBuildInputReceipt does not.
+  const relabelled = resealed({ runtime: { ...body.runtime, admission: "official-release" } });
+  assert.ok(validateBuildReceipt(relabelled, inputs.source));
+  const validated = await validateBuildInputs(inputs);
+  assert.throws(() => verifyBuildInputReceipt(validated, relabelled),
+    /receipt runtime is not the official release for the target/);
+  assert.throws(() => validateBuildReceipt(resealed({ mode: "portable-source" }), inputs.source),
+    /runtime admission does not match the build mode/);
+  assert.throws(() => validateBuildReceipt(resealed({ runtime: { ...body.runtime, size: 0 } }), inputs.source), /runtime record invalid/);
+  const { runtime: _runtime, ...withoutRuntime } = body;
+  assert.throws(() => validateBuildReceipt(seal(schema, withoutRuntime), inputs.source), /record fields differ/);
+  assert.throws(() => validateBuildReceipt(seal("nebular-build-receipt-v1", body), inputs.source), /envelope identity mismatch/);
+});
 
 test("copied frontend dependency bytes are bound and substitution fails", async t => {
   const { root, inputs } = await fixture(t);
@@ -901,7 +1035,8 @@ test("produceBuildReceipt and verifyProducedOutput bind Linux private-runtime SO
   // inventoryTree still rejects the alias-containing fixture
   await assert.rejects(inventoryTree(payloadRoot), /nonregular inventory member/);
 
-  const produced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output });
+  await recordRuntime(root, inputs, "runtime");
+  const produced = await produceBuildReceipt({ inputs, studioRoot, payloadRoot, output, runtimeAuthority: admitted("runtime") });
   const expectedPayloadInv = await inventoryNativePayload(payloadRoot);
   assert.equal(produced.receipt.nativePayload, expectedPayloadInv.identity);
   const writtenPayload = JSON.parse(await readFile(join(output, "native-payload.json"), "utf8"));
