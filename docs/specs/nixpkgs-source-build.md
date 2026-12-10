@@ -1,14 +1,15 @@
 # nixpkgs source build of Nebular Fusion 0.8.0
 
-Status: draft. The prototype builds and passes its smoke test on
-aarch64-darwin, aarch64-linux and x86_64-linux.
+Status: accepted. The upstream changes listed below are implemented
+(issue #22); the nixpkgs package (NixOS/nixpkgs#564975) still carries the
+workarounds for 0.8.0 until it builds a release that contains them.
 
 ## Context
 
-NixOS/nixpkgs#564975 now packages only the three Theme Forge CLIs, built from
-source. Nebular Fusion was split out because the reviewer requires
-`fetchFromGitHub` source builds, and Nebular 0.8.0 is a Tauri 2 app whose
-documented rebuild (`SOURCE-REBUILD.md`) needs:
+NixOS/nixpkgs#564975 packages the three Theme Forge CLIs and Nebular Fusion
+0.8.0, all built from source with `fetchFromGitHub`, as the nixpkgs reviewer
+requires. Nebular 0.8.0 is a Tauri 2 app whose documented rebuild
+(`SOURCE-REBUILD.md`) needs:
 
 - an authenticated build-input document (`tools/create-build-inputs.mjs`);
 - a bundled Node.js sidecar;
@@ -18,10 +19,8 @@ This spec records how a nixpkgs package can use upstream's own `nix-source`
 route, what nixpkgs currently has to patch, and which upstream changes would
 remove those patches.
 
-Prototype: local branch `theme-forge-nebular-fusion` (based on
-`theme-forge-family`) in the nixpkgs worktree
-`/Users/Shared/agent-scratch/r/claude-501/nebular-080/nixpkgs`, file
-`pkgs/by-name/th/theme-forge-nebular-fusion/package.nix`. Not pushed.
+The package is `pkgs/by-name/th/theme-forge-nebular-fusion/package.nix` in
+that pull request.
 
 ## Findings
 
@@ -71,7 +70,7 @@ header digest matches too.
 
 | pin | where | effect in nixpkgs |
 | --- | --- | --- |
-| Node `version: "22.23.4"` and `v8` | `tools/node-runtime-authority.mjs` (`NODE_RELEASE_IDENTITY`) | `validateManifestShape` and `validateSourceBuiltNative` reject nixpkgs `nodejs_22` (22.23.5). |
+| Node `version: "22.23.4"` and `v8` (0.8.0) | `tools/node-runtime-authority.mjs` (`NODE_RELEASE_IDENTITY`) | `validateManifestShape` and `validateSourceBuiltNative` reject nixpkgs `nodejs_22` (22.23.5). |
 | Official Node executable SHA-256/size per target | same table, `targets[*].executableSha256/Size` | `prepareSceneFromSource` rejects any non-official Node binary, even in `nix-source` mode. |
 | `rustc`/`cargo` exactly 1.98.0 | `tools/build-app.mjs` | nixpkgs has 1.99.1. The prototype avoids it by calling `cargo tauri build` through `cargo-tauri.hook` instead of `build-app.mjs`. |
 
@@ -103,10 +102,11 @@ The Rust side needs no patch. With `NEBULAR_BUILD_MODE=nix-source`,
 5. `theme-forge-stellar-burst` in #564975 lets fixup patchelf the addon on
    Linux. The installed `.node` then no longer matches its manifest's
    `artifactSha256`, and Nebular's native check fails on aarch64-linux. The
-   branch adds `dontPatchELF = true` to the Burst package. That change should be
-   folded into #564975.
+   Burst package in #564975 therefore sets `dontPatchELF = true`.
 
-## Upstream changes to request
+## Upstream changes
+
+All five are implemented; ADR 0034 records the first.
 
 1. In `nix-source` mode, accept the Node runtime that the build authority
    names: same major version, at least the product floor, N-API 10. Record its
@@ -114,19 +114,32 @@ The Rust side needs no patch. With `NEBULAR_BUILD_MODE=nix-source`,
    comparing them with `NODE_RELEASE_IDENTITY`. Apply this in
    `validateManifestShape`, `validateSourceBuiltNative` and
    `prepareSceneFromSource`. This removes all four `substituteInPlace` edits.
+   Implemented by `measureNixSourceRuntime` in `tools/node-runtime-authority.mjs`.
+   The policy is Node 22, at least 22.23.2 (the `engines` floor), N-API 10, and
+   the target's platform and architecture. Cross targets keep the official runtime.
 2. Give `build-app.mjs` a `nix-source` path that checks `rustc` against
    `rust-version` (a minimum) rather than an exact 1.98.0, and that accepts an
    external Tauri CLI. Alternatively, document `cargo tauri build` with
-   `NEBULAR_BUILD_MODE=nix-source` as a supported entry point.
+   `NEBULAR_BUILD_MODE=nix-source` as a supported entry point. Implemented in
+   `tools/build-toolchain-policy.mjs`: Rust at least `rust-version`, and an
+   external Tauri 2 CLI through `NEBULAR_TAURI_CLI`.
 3. Ship a maintained `tools/nix-prepare-resources.mjs`, or a documented CLI on
    `prepare-app-resources.mjs`, for the observations → build inputs →
    resources → sidecar-verify sequence. nixpkgs then calls one command instead
-   of inline JavaScript.
+   of inline JavaScript. Implemented as
+   `node tools/source-prepare-resources.mjs --build-inputs <path>`. The
+   observations stay distribution-specific: they name the distribution's own
+   component and toolchain locations.
 4. Stop committing `src-tauri/solar-sail-payload/` to Git, or allow it in the
-   projection, so the source checkout is its own clean projection.
+   projection, so the source checkout is its own clean projection. Implemented:
+   the directory is no longer tracked and is ignored like `loom-payload/`.
 5. Set `build.frontendDist`/`beforeBuildCommand` so Tauri does not adopt
    `src-tauri/loom-payload` as the frontend. For example, use an explicit
-   `cwd` or move generated payloads out of `src-tauri/`.
+   `cwd` or move generated payloads out of `src-tauri/`. Implemented by
+   `src-tauri/.taurignore`. The Tauri CLI honours it in its frontend lookup.
+   A build started from `src-tauri/` then resolves the frontend to the app root,
+   and only the frontend command (`node tools/source-frontend-build.mjs`) has
+   to be chosen.
 
 With 1–3 in place, the nixpkgs package reduces to a normal
 `buildRustPackage` + `cargo-tauri.hook` + `npmConfigHook` recipe.
@@ -145,8 +158,10 @@ With 1–3 in place, the nixpkgs package reduces to a normal
   build uses as build tools: rolldown, Pagefind and esbuild bindings,
   TypeScript 7's Go binary, and `@tauri-apps/cli`, which is fetched but unused.
   Then the preview and frontend builds need nixpkgs-built replacements.
-- Upstream 0.8.x changes `NODE_RELEASE_IDENTITY` formatting, breaking the
-  `--replace-fail` patterns.
+- A distribution's Node 22 differs from the official runtime in a way that the
+  sidecar protocol transcripts, qualified on the official runtime, depend on. The measured version
+  is recorded in the manifest and pins, but only the smoke test and transcripts
+  exercise it.
 
 ## Verification so far
 
@@ -155,5 +170,14 @@ With 1–3 in place, the nixpkgs package reduces to a normal
 | aarch64-darwin | builds (host, unsandboxed daemon) | pass: runtime and 350 payload files match the manifest; protocol 1.2 initialize/shutdown with the supervisor's checks |
 | aarch64-linux | builds (`nixos/nix` container in OrbStack, `sandbox = true`) | pass |
 | x86_64-linux | builds (same, under Rosetta, `filter-syscalls = false`) | pass |
+
+The table above is for the 0.8.0 package with its workarounds.
+
+The package was also built on aarch64-darwin from the branch that implements
+the upstream changes. That build had no rewrite of the Node table, no exclusion
+of `solar-sail-payload/`, and `tools/source-prepare-resources.mjs` in place of
+inline JavaScript; only the frontend command was overridden. It built, and the
+smoke test passed with nixpkgs `nodejs_22` 22.23.5 embedded as the sidecar
+runtime: the manifest, the runtime and all 350 payload files agree.
 
 The GUI itself has not been launched.
