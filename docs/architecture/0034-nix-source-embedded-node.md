@@ -46,7 +46,7 @@ The `nix-source` route already trusts the build host's toolchain. The compiler, 
 - Official release bytes remain the only identity for published Nebular artifacts.
 - A security refresh of the official runtime, as in ADR 0033, does not reach `nix-source` builds; the distribution's Node package update does.
 - A cross `nix-source` build still needs the official runtime for its target.
-- The build receipt records the shipped runtime's digest, but does not compare it with the runtime the build-input document records; for a host-target `nix-source` framed Scene build it measures the staged runtime itself. Binding the receipt to the recorded runtime is follow-up work.
+- The build receipt binds the shipped runtime to the runtime the build-input document records, and records which identity admitted it. [ADR 0035](0035-build-receipt-runtime-binding.md) decides this for each mode.
 
 This decision would be wrong if:
 
