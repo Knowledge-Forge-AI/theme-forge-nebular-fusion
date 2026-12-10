@@ -134,18 +134,18 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Run npm audit with a retained structured report
+      - name: Run npm audit with a retained structured report and the TODO gate
         run: |
           status=0
           npm audit --json > .test-reports/frontend/npm-audit.json || status=$?
           node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((a.metadata && a.metadata.vulnerabilities) || a.error || a)); for (const [name, v] of Object.entries(a.vulnerabilities || {})) console.log(name, v.severity, v.range, (v.via || []).map((x) => typeof x === "string" ? x : x.url).join(" "));' .test-reports/frontend/npm-audit.json
-          exit "$status"
-      - name: Run Loom preview npm audit with a retained structured report
+          node tools/ci/npm-audit-gate.mjs --report .test-reports/frontend/npm-audit.json --scope root --npm-status "$status"
+      - name: Run Loom preview npm audit with a retained structured report and the TODO gate
         run: |
           status=0
           npm audit --prefix loom-preview-source --json > .test-reports/frontend/npm-audit-loom-preview.json || status=$?
           node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((a.metadata && a.metadata.vulnerabilities) || a.error || a)); for (const [name, v] of Object.entries(a.vulnerabilities || {})) console.log(name, v.severity, v.range, (v.via || []).map((x) => typeof x === "string" ? x : x.url).join(" "));' .test-reports/frontend/npm-audit-loom-preview.json
-          exit "$status"
+          node tools/ci/npm-audit-gate.mjs --report .test-reports/frontend/npm-audit-loom-preview.json --scope loom-preview --npm-status "$status"
       - run: npm run sidecar:test
       - name: Archive frontend release surface
         run: tar -czf .test-reports/frontend/frontend-dist.tar.gz -C dist .
