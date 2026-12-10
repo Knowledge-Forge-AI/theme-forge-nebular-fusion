@@ -1,0 +1,36 @@
+{
+  "schema": "nebular.npm-audit-todo-v1",
+  "description": "Advisories with no upstream fix yet, tolerated by tools/ci/npm-audit-gate.mjs until a release fixes them. An update that fixes an advisory is applied instead of listing it. See docs/architecture/0036-dependency-security-refresh.md.",
+  "advisories": [
+    {
+      "scope": "loom-preview",
+      "id": "GHSA-4x64-245j-54h4",
+      "package": "css-what",
+      "severity": "moderate",
+      "reachedThrough": "astro 7.4.7 > svgo 4.1.0 > css-select 6.0.0 > css-what 7.0.0",
+      "clearsWhen": "svgo releases a version on css-what ^8 and Astro takes it",
+      "recorded": "2026-12-09",
+      "adr": "docs/architecture/0036-dependency-security-refresh.md"
+    },
+    {
+      "scope": "loom-preview",
+      "id": "GHSA-2xp8-p559-r942",
+      "package": "css-what",
+      "severity": "moderate",
+      "reachedThrough": "astro 7.4.7 > svgo 4.1.0 > css-select 6.0.0 > css-what 7.0.0",
+      "clearsWhen": "svgo releases a version on css-what ^8 and Astro takes it",
+      "recorded": "2026-12-09",
+      "adr": "docs/architecture/0036-dependency-security-refresh.md"
+    },
+    {
+      "scope": "loom-preview",
+      "id": "GHSA-9j36-46c5-8qff",
+      "package": "css-what",
+      "severity": "moderate",
+      "reachedThrough": "astro 7.4.7 > svgo 4.1.0 > css-select 6.0.0 > css-what 7.0.0",
+      "clearsWhen": "svgo releases a version on css-what ^8 and Astro takes it",
+      "recorded": "2026-12-09",
+      "adr": "docs/architecture/0036-dependency-security-refresh.md"
+    }
+  ]
+}

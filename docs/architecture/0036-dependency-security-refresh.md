@@ -1,4 +1,4 @@
-# ADR 0036 — Rust dependency security refresh
+# ADR 0036 — Dependency security refresh and advisory TODO gate
 
 Status: Proposed
 
@@ -48,13 +48,32 @@ Only these six lockfile entries change. Cargo accepts the lockfile with
 
 The `css-what` advisories concern parsing and serializing untrusted CSS
 selectors. In the preview, `svgo` runs at build time on the preview's
-own SVGs, so the finding is not reachable from user input. The Loom
-preview audit gate still reports it until upstream releases a fix.
+own SVGs, so the finding is not reachable from user input.
+
+## The npm audit TODO gate
+
+Both `npm audit` steps in CI now pass their report to
+`tools/ci/npm-audit-gate.mjs`. It checks the report against
+`tools/ci/npm-audit-todo.json`, which lists the npm rows above with
+the advisory ID, package, severity, how it is reached and what clears it.
+The gate fails when:
+
+- an advisory is not on the list, whether new or fixable by an update;
+- a listed advisory is no longer reported, so its entry must be removed;
+- a listed advisory's severity changes, so it needs review again;
+- `npm audit` errors, or exits non-zero without reporting an advisory.
+
+An entry only tolerates its own advisory, package and audit scope (`root`
+or `loom-preview`). Each entry must name this ADR, and a test checks that
+the ADR mentions its advisory ID. Cargo audit already fails only on
+vulnerabilities, not on warnings, so it needs no list.
 
 ## Consequences
 
 - Cargo audit has no failing findings and no yanked crates. Its remaining
   warnings are all on the TODO list.
+- The Loom preview audit passes while the `css-what` advisories stay
+  unfixed upstream. It fails again on any other advisory.
 - The `src-tauri/Cargo.lock` change alters the vendored crate set, so a
   distribution that hashes vendored crates, such as nixpkgs'
   `cargoHash`, needs a new hash.
@@ -67,3 +86,5 @@ preview audit gate still reports it until upstream releases a fix.
   relies on, so the application or its tests fail.
 - A released `svgo` or `css-select` already accepts `css-what` 8, so the
   `css-what` row was an update, not a TODO.
+- The gate tolerates an advisory that is not on the list, or keeps
+  passing after a listed advisory stops being reported.
