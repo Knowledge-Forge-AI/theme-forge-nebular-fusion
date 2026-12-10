@@ -5,6 +5,7 @@ import { digest, identity, inventoryTree, validateSourceCandidate } from "./cand
 import { targetForTriple, CANDIDATE_VERSION } from "./platform-targets.mjs";
 import { isBuildEnvironmentKey, buildSettingsClaims, validateBuildSettings } from "./build-settings.mjs";
 import { readFramedSceneManifest } from "./framed-scene-prepare.mjs";
+import { expectedRuntimeIdentity } from "./node-runtime-authority.mjs";
 
 /** @typedef {Record<string, unknown>} JsonRecord */
 /** @typedef {"burst" | "loom" | "solar"} ComponentName */
@@ -272,6 +273,16 @@ export function verifyBuildInputReceipt(authority, receipt) {
   }
   if (receipt.settings !== claims.settings.identity) fail("receipt settings mismatch");
   if (identity(receipt.toolchains) !== identity(claims.toolchains)) fail("receipt toolchains mismatch");
+  // The receipt's runtime is the runtime these inputs record for embedding (ADR 0035).
+  const recordedRuntime = authority.inputs.embeddedRuntime?.identity ?? authority.inputs.toolchains.node.identity;
+  if (!isRecord(receipt.runtime) || receipt.runtime.identity !== recordedRuntime) fail("receipt runtime mismatch");
+  if (receipt.runtime.admission === "official-release") {
+    const official = expectedRuntimeIdentity(claims.target, null);
+    if (!official || receipt.runtime.identity !== official.sha256 || receipt.runtime.size !== official.size
+        || receipt.runtime.version !== official.version || receipt.runtime.v8 !== official.v8) {
+      fail("receipt runtime is not the official release for the target");
+    }
+  }
   for (const name of COMPONENTS) {
     const claim = claims.components[name];
     if (!claim) fail(`receipt ${name} mismatch`);
