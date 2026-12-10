@@ -1,6 +1,6 @@
 # Theme Forge Nebular Fusion
 
-Theme Forge Nebular Fusion 0.8.0 is a native desktop GUI distributed through a
+Theme Forge Nebular Fusion 0.9.0 is a native desktop GUI distributed through a
 small npm wrapper. The wrapper selects exactly one optional platform package:
 `darwin-arm64` (Apple Silicon), `linux-arm64`, or `linux-x64` (AMD64). The
 wrapper owns the `tfnf` command; platform packages do not install competing
@@ -12,11 +12,11 @@ Install the wrapper with npm. npm selects the optional native package for the
 host when the matching package is available:
 
 ```console
-$ npm install --global @knowledge-forge-ai/theme-forge-nebular-fusion@0.8.0
+$ npm install --global @knowledge-forge-ai/theme-forge-nebular-fusion@0.9.0
 $ tfnf --version
-theme-forge-nebular-fusion 0.8.0 (<host-target>)
+theme-forge-nebular-fusion 0.9.0 (<host-target>)
 $ tfnf --help
-Theme Forge Nebular Fusion 0.8.0
+Theme Forge Nebular Fusion 0.9.0
 Usage: tfnf [--version|--help|--path]
 Normal invocation launches the installed GUI.
 ```
@@ -35,7 +35,7 @@ Consult the matching release receipts for measured Linux compatibility floors
 and native GUI qualification. Source version and optional-package presence
 alone do not establish either.
 
-Nebular 0.8 targets macOS 13.3 or later on the Darwin ARM64 path. For an
+Nebular 0.9 targets macOS 13.3 or later on the Darwin ARM64 path. For an
 unreleased candidate, this is a deployment policy rather than a claim that an
 artifact has been built, signed, notarized, or natively qualified. Use only the
 corresponding qualified artifact and release instructions for a published

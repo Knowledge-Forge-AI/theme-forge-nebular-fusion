@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.8.0 — Unreleased candidate
+## 0.9.0 — Unreleased candidate
+
+- Add bounded binary transport for large SVG scenes and PNG previews in the
+  illustration workbench. SVG input stays capped at 16,000,000 bytes, and a
+  completion receipt is published only after the whole artifact is staged.
+- Accept an optional framed Scene worker as an explicit build input. Default
+  builds keep the stock worker.
+- Support nix-source builds without downstream patches: they can embed the
+  build's own native Node runtime, use distribution Rust and Tauri CLI, and
+  prepare resources with the maintained `tools/source-prepare-resources.mjs` command.
+- Bind the build receipt's shipped runtime to the runtime recorded in the build
+  inputs. The receipt schema is now `nebular-build-receipt-v2`.
+- Update the embedded Node runtime to 22.23.5, refresh the Loom preview pins,
+  and update `serde`, `serde_json`, `tokio` and `pin-project-lite` to clear
+  security advisories. Advisories with no upstream fix yet are tracked in
+  ADR 0036.
+
+## 0.8.0
 
 - Add paired-v2 profile authoring with editable briefs, Solar Sail and Stellar
   Loom previews, candidate packet exchange and review, application drafts,
