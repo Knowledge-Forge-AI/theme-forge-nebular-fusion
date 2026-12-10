@@ -288,10 +288,13 @@ test("portable-source receipts bind the official runtime by default", async t =>
     /Recorded sidecar runtime is not the official release/);
 });
 
-test("receipt runtime expectation follows build mode and target", async () => {
+test("receipt runtime expectation follows build mode and target", async t => {
   const official = triple => ({ admission: "official-release", version: NODE_RELEASE_IDENTITY.version, v8: NODE_RELEASE_IDENTITY.v8,
     sha256: NODE_RELEASE_IDENTITY.targets[triple].executableSha256, size: NODE_RELEASE_IDENTITY.targets[triple].executableSize, nixRuntime: null });
-  const missing = join(tmpdir(), "nebular-receipt-runtime-not-measured");
+  // An absent path inside a private directory, never a predictable name in the shared temp directory.
+  const root = await mkdtemp(join(tmpdir(), "nebular-receipt-runtime-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const missing = join(root, "not-measured");
   for (const target of TARGETS) {
     const host = target.os === process.platform && target.cpu === process.arch;
     // portable-source never measures; a nix-source cross target keeps the official release.
