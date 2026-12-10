@@ -18,7 +18,7 @@ revision recorded in the manifest. No dependency source is modified here.
 ## Distributed preview frontend runtime
 
 The `frontendPackages` records cover only code and search assets that are emitted
-into the distributed Astro preview: `astro@7.3.3`, `@astrojs/starlight@0.42.0`,
+into the distributed Astro preview: `astro@7.4.7`, `@astrojs/starlight@0.42.0`,
 `pagefind@1.5.2`, and `@pagefind/default-ui@1.5.2`. Each record joins a held,
 hashed package manifest and the exact current Stellar Loom fixture package lock;
 each retained license file is size- and SHA-256-bound before generation. The

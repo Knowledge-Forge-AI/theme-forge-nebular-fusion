@@ -129,6 +129,7 @@ export interface BaseElement {
 export interface PathElement extends BaseElement {
   readonly type: "path";
   readonly d: string;
+  readonly contourPair?: { readonly id: string; readonly axis: "x" | "y"; readonly cut: number } | undefined;
 }
 
 export interface RectElement extends BaseElement {
@@ -348,11 +349,23 @@ export interface SceneDiagnosticDto {
 export type SceneDiagnostic = SceneDiagnosticDto;
 
 export interface SceneCompiledPreview {
-  readonly svg: string;
+  readonly svg?: string | undefined;
+  readonly rasterPreview?: SceneRasterPreview | undefined;
   readonly svgDigest: string;
   readonly receipt: SceneReceiptDto;
   readonly metrics: SceneMetricsDto;
 }
+
+export interface SceneRasterPreview {
+  readonly mime: "image/png";
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: string;
+  readonly sha256: string;
+  readonly svgDigest: string;
+  readonly rendererBuildDigest: string;
+}
+
 
 export interface SceneError {
   readonly code: string;
@@ -497,6 +510,7 @@ export interface SceneCompileRequest {
 }
 
 export interface SceneCompileResponse {
+  readonly rasterPreview?: SceneRasterPreview | undefined;
   readonly sessionId: string;
   readonly revision: number;
   readonly draftInputDigest: string;

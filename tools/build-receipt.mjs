@@ -1,7 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { link, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { canonical, digest, identity, inventoryTree, seal, validateBuildReceipt, candidateProvenance } from "./candidate-provenance.mjs";
-import { validateBuildInputs } from "./build-inputs.mjs";
+import { validateBuildInputs, verifyBuildInputReceipt } from "./build-inputs.mjs";
+import { verifyFramedSceneBuildPin } from "./framed-scene-prepare.mjs";
+import { expectedRuntimeIdentity, measureNixSourceRuntime } from "./node-runtime-authority.mjs";
 import { inventoryNativePayload } from "./native-runtime.mjs";
 import {
   EXPECTED_PREVIEW_NORMALIZED_OUTPUT,
@@ -16,6 +18,7 @@ import { payloadLayout } from "./platform-targets.mjs";
 import { defaultSnapshotReader } from "./fs-snapshot.mjs";
 
 export const PREPARED_PREVIEW_HANDOFF_SCHEMA = "nebular-prepared-preview-handoff-v1";
+export const BUILD_RECEIPT_SCHEMA = "nebular-build-receipt-v2";
 
 const HANDOFF_HEX64_RE = /^[a-f0-9]{64}$/u;
 const STAGED_OBSERVATION_KEYS = Object.freeze([
@@ -62,12 +65,15 @@ const HANDOFF_OUTPUT_EXACT_KEYS = Object.freeze([
 /** @typedef {{ source: string, output: string, producer: string }} ReceiptComponent */
 /** @typedef {{ path: string, identity: string }} ResourceRecord */
 /** @typedef {{ identity: string, resources: ResourceRecord[], externalBin: ResourceRecord[] }} PreparationRecord */
-/** @typedef {{ schema: "nebular-build-receipt-v1", identity: string, sourceCandidate: string, version: string, target: string, mode: "nix-source" | "portable-source", toolchains: Record<string, string>, components: Record<string, ReceiptComponent>, settings: string, preparation: PreparationRecord, nativePayload: string }} BuildReceipt */
+/** @typedef {"official-release" | "nix-source-policy"} RuntimeAdmission */
+/** @typedef {{ identity: string, size: number, version: string, v8: string, admission: RuntimeAdmission }} ReceiptRuntime */
+/** @typedef {{ admission: RuntimeAdmission, version: string, v8: string, sha256: string, size: number, nixRuntime: import("./node-runtime-authority.mjs").NixSourceRuntime | null }} RuntimeExpectation */
+/** @typedef {{ schema: "nebular-build-receipt-v2", identity: string, sourceCandidate: string, version: string, target: string, mode: "nix-source" | "portable-source", toolchains: Record<string, string>, components: Record<string, ReceiptComponent>, settings: string, runtime: ReceiptRuntime, preparation: PreparationRecord, nativePayload: string }} BuildReceipt */
 /** @typedef {ReturnType<typeof candidateProvenance>} ProvenanceRecord */
 /** @typedef {{ manifestSha256: string, originSourceCandidate: string, originOutputIdentity: string, currentSourceCandidate: string, target: string, effectiveInputIdentity: string, neutralIdentity: string }} PreparedPreviewObservation */
 /** @typedef {{ schema: "nebular-prepared-preview-handoff-v1", identity: string, manifestSha256: string, originSourceCandidate: string, originOutputIdentity: string, currentSourceCandidate: string, target: string, effectiveInputIdentity: string, neutralIdentity: string, publicPreviewIdentity: string, sourceBuildPinsSha256: string, buildReceipt: string, candidateProvenance: string, nativePayload: string }} PreparedPreviewHandoffRecord */
 /** @typedef {{ receipt: BuildReceipt, provenance: ProvenanceRecord, payload: Inventory, preparedPreviewHandoff?: PreparedPreviewHandoffRecord }} BuildReceiptResult */
-/** @typedef {{ inputs: BuildInputs, studioRoot: string, payloadRoot: string, output: string, reader?: SnapshotReader, preparedPreview?: PreparedPreviewObservation, previewHashBudget?: ReturnType<typeof createPreviewHashBudget> }} ReceiptOptions */
+/** @typedef {{ inputs: BuildInputs, studioRoot: string, payloadRoot: string, output: string, reader?: SnapshotReader, runtimeAuthority?: (authority: ValidatedBuildInputs) => RuntimeExpectation, preparedPreview?: PreparedPreviewObservation, previewHashBudget?: ReturnType<typeof createPreviewHashBudget> }} ReceiptOptions */
 
 /** @param {unknown} value @returns {value is JsonRecord} */
 function isRecord(value) {
@@ -105,6 +111,59 @@ export function measureNativeExecutable(executable, target, reader = defaultSnap
       && header.readUInt16LE(18) === (target.cpu === "arm64" ? 183 : 62);
   if (!correctTarget) throw new Error("Native output target mismatch");
   return produced;
+}
+
+/**
+ * The runtime the build inputs record as the one to embed: the explicit embeddedRuntime, otherwise
+ * the build's own Node. Preparation packages the same file (resolveRuntimeNodePaths).
+ * @param {BuildInputs} inputs @returns {string}
+ */
+export function recordedRuntimeIdentity(inputs) {
+  const recorded = inputs.embeddedRuntime?.identity ?? inputs.toolchains?.node?.identity;
+  if (typeof recorded !== "string" || !HANDOFF_HEX64_RE.test(recorded)) {
+    throw new Error("Build inputs record no embedded runtime identity");
+  }
+  return recorded;
+}
+
+/**
+ * The runtime identity a receipt must bind (ADR 0035). A nix-source build for the build host's own
+ * target measures the runtime at the path the build inputs record and binds that measurement (ADR
+ * 0034). Portable-source builds and nix-source cross targets bind the official release.
+ * @param {ValidatedBuildInputs} authority
+ * @returns {RuntimeExpectation}
+ */
+export function receiptRuntimeExpectation(authority) {
+  const triple = authority.target.triple;
+  const hostTarget = authority.target.os === process.platform && authority.target.cpu === process.arch;
+  if (authority.inputs.mode === "nix-source" && hostTarget) {
+    const recordedPath = authority.tools.embeddedRuntime ?? authority.tools.node;
+    if (typeof recordedPath !== "string") throw new Error("Build inputs record no embedded runtime path");
+    const nixRuntime = measureNixSourceRuntime(recordedPath, triple);
+    const expected = expectedRuntimeIdentity(triple, nixRuntime);
+    if (!expected) throw new Error(`No measured runtime identity for ${triple}`);
+    return { admission: "nix-source-policy", ...expected, nixRuntime };
+  }
+  const expected = expectedRuntimeIdentity(triple, null);
+  if (!expected) throw new Error(`No official runtime identity for ${triple}`);
+  return { admission: "official-release", ...expected, nixRuntime: null };
+}
+
+/**
+ * Binds the shipped sidecar runtime to the runtime the build inputs record, and that runtime to the
+ * identity its mode admits.
+ * @param {{ recorded: string, shipped: { identity: string, size: number }, expected: RuntimeExpectation }} binding
+ * @returns {ReceiptRuntime}
+ */
+export function bindReceiptRuntime({ recorded, shipped, expected }) {
+  if (shipped.identity !== recorded) {
+    throw new Error("Shipped sidecar runtime differs from the runtime recorded in build inputs");
+  }
+  if (expected.sha256 !== recorded || expected.size !== shipped.size) {
+    const kind = expected.admission === "official-release" ? "the official release" : "the measured nix-source runtime";
+    throw new Error(`Recorded sidecar runtime is not ${kind} for the build target`);
+  }
+  return { identity: recorded, size: shipped.size, version: expected.version, v8: expected.v8, admission: expected.admission };
 }
 
 /**
@@ -198,6 +257,7 @@ export async function produceBuildReceipt({
   payloadRoot,
   output,
   reader = defaultSnapshotReader,
+  runtimeAuthority = receiptRuntimeExpectation,
   preparedPreview,
   previewHashBudget,
 }) {
@@ -294,13 +354,22 @@ export async function produceBuildReceipt({
     resources.push({ path, identity: shipped });
   }
   const externalBin = [];
+  /** @type {{ identity: string, size: number } | null} */
+  let shippedRuntime = null;
   for (const path of plan.externalBin) {
     const prepared = digest(await readFile(join(studioRoot, "src-tauri", `${path}-${inputs.target}`)));
     const shippedPath = darwin ? "Theme Forge Nebular Fusion.app/Contents/MacOS/tfsb-studio-service" : "bin/tfsb-studio-service";
-    const shipped = digest(await readFile(join(payloadRoot, shippedPath)));
+    const shippedBytes = await readFile(join(payloadRoot, shippedPath));
+    const shipped = digest(shippedBytes);
     if (prepared !== shipped) throw new Error("Native sidecar differs from prepared authority");
     externalBin.push({ path, identity: shipped });
+    shippedRuntime ??= { identity: shipped, size: shippedBytes.length };
   }
+  if (!shippedRuntime) throw new Error("Native resource plan names no sidecar runtime");
+  // The shipped runtime must be the one the build inputs record, and that runtime the identity its
+  // mode admits (ADR 0035).
+  const runtimeExpectation = runtimeAuthority(authority);
+  const runtime = bindReceiptRuntime({ recorded: recordedRuntimeIdentity(inputs), shipped: shippedRuntime, expected: runtimeExpectation });
 
   const pinsPath = join(studioRoot, "src-tauri", "source-build-pins.json");
   /** @type {JsonRecord | null} */
@@ -328,6 +397,20 @@ export async function produceBuildReceipt({
       throw new Error("source-build-pins.json does not bind current sourceCandidate and target");
     }
   }
+  if (authority.framedScene && authority.claims.framedScene) {
+    if (!pinsContent || pinsContent.sourceCandidate !== authority.claims.sourceCandidate
+        || pinsContent.target !== authority.claims.target
+        || !resources.some(resource => resource.path === "scene-payload")) {
+      throw new Error("Framed Scene receipt requires a bound scene resource in source-build-pins.json");
+    }
+    // A host-target nix-source build pins its own runtime (ADR 0034), measured at the recorded path.
+    const nixRuntime = runtimeExpectation.nixRuntime;
+    await verifyFramedSceneBuildPin(
+      join(studioRoot, "src-tauri", "scene-payload"), pinsContent.scene,
+      { claim: authority.claims.framedScene, manifest: authority.framedScene.manifest,
+        sourceIdentity: authority.claims.sourceCandidate, target: authority.claims.target, nixRuntime },
+    );
+  }
   if (pinsContent) {
     const runtimeIdentity = externalBin[0]?.identity;
     if (!runtimeIdentity) {
@@ -354,11 +437,12 @@ export async function produceBuildReceipt({
     throw new Error("Valid settings identity required for build receipt");
   }
   /** @type {BuildReceipt} */
-  const receipt = seal("nebular-build-receipt-v1", { sourceCandidate: inputs.source.identity,
+  const receipt = seal(BUILD_RECEIPT_SCHEMA, { sourceCandidate: inputs.source.identity,
     version: inputs.source.version, target: inputs.target, mode: inputs.mode,
-    toolchains: authority.claims.toolchains, components, settings: settingsIdentity,
+    toolchains: authority.claims.toolchains, components, settings: settingsIdentity, runtime,
     preparation: { ...preparation, identity: identity(preparation) }, nativePayload: payload.identity });
   validateBuildReceipt(receipt, inputs.source);
+  verifyBuildInputReceipt(authority, receipt);
   const provenance = candidateProvenance(inputs.source, receipt);
   /** @type {PreparedPreviewHandoffRecord | undefined} */
   let handoff;
@@ -388,13 +472,39 @@ export async function produceBuildReceipt({
     handoff = sealedHandoff;
   }
   /** @type {Array<[string, JsonRecord]>} */
-  const records = [["build-receipt.json", receipt], ["native-payload.json", payload], ["candidate-provenance.json", provenance]];
-  for (const [name, record] of records) {
-    await writeFile(join(output, name), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+  const records = [["native-payload.json", payload], ["candidate-provenance.json", provenance]];
+  if (handoff) records.push(["prepared-preview-handoff.json", handoff]);
+  // Preserve all existing receipt records, including an earlier optional handoff.
+  for (const name of ["native-payload.json", "candidate-provenance.json", "prepared-preview-handoff.json", "build-receipt.json"]) {
+    try {
+      await lstat(join(output, name));
+    } catch (error) {
+      if (hasErrorCode(error) && error.code === "ENOENT") continue;
+      throw error;
+    }
+    throw new Error(`Build receipt output already contains ${name}; select a fresh directory (EEXIST)`);
   }
-  if (handoff) {
-    await writeFile(join(output, "prepared-preview-handoff.json"), JSON.stringify(handoff, null, 2) + "\n", { flag: "wx" });
-    return { receipt, provenance, payload, preparedPreviewHandoff: handoff };
+
+  records.push(["build-receipt.json", receipt]);
+  const staging = await mkdtemp(join(output, ".receipt-staging-"));
+  try {
+    for (const [name, record] of records) {
+      await writeFile(join(staging, name), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+    }
+    // An exclusive hard link publishes complete bytes on the same filesystem.
+    // The receipt becomes visible only after the other members are installed.
+    for (const [name] of records) {
+      try {
+        await link(join(staging, name), join(output, name));
+      } catch (error) {
+        if (hasErrorCode(error) && error.code === "EEXIST") {
+          throw new Error(`Build receipt output already contains ${name}; select a fresh directory (EEXIST)`);
+        }
+        throw error;
+      }
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
-  return { receipt, provenance, payload };
+  return { receipt, provenance, payload, ...(handoff && { preparedPreviewHandoff: handoff }) };
 }

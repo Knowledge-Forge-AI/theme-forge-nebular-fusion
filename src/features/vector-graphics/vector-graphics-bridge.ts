@@ -7,6 +7,7 @@ import type {
   GradientStop,
   LayoutDirective,
   Paint,
+  PathElement,
   Presentation,
   SceneAccessibility,
   SceneAdoptRequest,
@@ -34,6 +35,7 @@ import type {
   ScenePacketImportRequest,
   ScenePacketResponse,
   ScenePlanResponse,
+  SceneRasterPreview,
   SceneProfile,
   SceneProvenance,
   ScenePublicationResponse,
@@ -266,11 +268,19 @@ export function validateReceipt(value: unknown): SceneReceiptDto {
 
 export function validateCompiledPreview(value: unknown): SceneCompiledPreview | undefined {
   if (value === null || value === undefined) return undefined;
-  const obj = expectClosedObject(value, ["svg", "svgDigest", "receipt", "metrics"], "compiled");
+  const obj = expectClosedObject(value, ["svg", "rasterPreview", "svgDigest", "receipt", "metrics"], "compiled");
+  const receipt = validateReceipt(obj.receipt);
+  const svgDigest = expectString(obj.svgDigest, "compiled.svgDigest");
+  const rasterPreview = obj.rasterPreview === undefined ? undefined : validateRasterPreview(obj.rasterPreview, receipt);
+  const digestMatches = svgDigest === receipt.svgDigest || `sha256:${svgDigest}` === receipt.svgDigest;
+  if ((obj.svg === undefined) === (rasterPreview === undefined) || !digestMatches) {
+    throw new VectorGraphicsValidationError("Compiled response has invalid preview evidence");
+  }
   return {
-    svg: expectString(obj.svg, "compiled.svg", 16 * 1024 * 1024),
-    svgDigest: expectString(obj.svgDigest, "compiled.svgDigest"),
-    receipt: validateReceipt(obj.receipt),
+    svg: obj.svg === undefined ? undefined : expectString(obj.svg, "compiled.svg", 4 * 1024 * 1024),
+    rasterPreview,
+    svgDigest,
+    receipt,
     metrics: validateMetrics(obj.metrics),
   };
 }
@@ -520,9 +530,22 @@ export function validateSceneElement(value: unknown, depth = 0, context = "eleme
 
   switch (type) {
     case "path": {
-      const obj = expectClosedObject(value, [...baseKeys, "d"], context);
+      const obj = expectClosedObject(value, [...baseKeys, "d", "contourPair"], context);
+      let contourPair: PathElement["contourPair"];
+      if (obj.contourPair !== undefined) {
+        const pairContext = `${context}.contourPair`;
+        const pair = expectClosedObject(obj.contourPair, ["id", "axis", "cut"], pairContext);
+        const id = expectString(pair.id, `${pairContext}.id`);
+        const cut = expectNumber(pair.cut, `${pairContext}.cut`);
+        if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/u.test(id) ||
+            (pair.axis !== "x" && pair.axis !== "y") || !Number.isSafeInteger(cut)) {
+          throw new VectorGraphicsValidationError(`Invalid contour pair at ${pairContext}`);
+        }
+        contourPair = { id, axis: pair.axis, cut };
+      }
       return {
         type: "path",
+        ...(contourPair === undefined ? {} : { contourPair }),
         id: typeof obj.id === "string" ? expectString(obj.id, `${context}.id`) : undefined,
         presentation: obj.presentation ? validatePresentation(obj.presentation, `${context}.presentation`) : undefined,
         transform: obj.transform ? validateTransformOperations(obj.transform, `${context}.transform`) : undefined,
@@ -969,18 +992,54 @@ export function validateImportResponse(value: unknown): SceneImportResponse {
   };
 }
 
+const PREVIEW_PNG_MAX_BYTES = 4 * 1024 * 1024;
+const PREVIEW_PNG_MAX_EDGE = 576;
+
+function validateRasterPreview(value: unknown, receipt: SceneReceiptDto | undefined): SceneRasterPreview {
+  const fields = ["mime", "width", "height", "bytes", "sha256", "svgDigest", "rendererBuildDigest"];
+  const obj = expectClosedObject(value, fields, "compile.rasterPreview");
+  const width = expectNonNegativeInteger(obj.width, "compile.rasterPreview.width");
+  const height = expectNonNegativeInteger(obj.height, "compile.rasterPreview.height");
+  const bytes = expectString(obj.bytes, "compile.rasterPreview.bytes", 4 * Math.ceil(PREVIEW_PNG_MAX_BYTES / 3));
+  const sha256 = expectString(obj.sha256, "compile.rasterPreview.sha256", 71);
+  const svgDigest = expectString(obj.svgDigest, "compile.rasterPreview.svgDigest", 71);
+  const rendererBuildDigest = expectString(obj.rendererBuildDigest, "compile.rasterPreview.rendererBuildDigest", 71);
+  const digestPattern = /^sha256:[0-9a-f]{64}$/;
+  const padding = bytes.endsWith("==") ? 2 : bytes.endsWith("=") ? 1 : 0;
+  if (obj.mime !== "image/png" || !width || !height || width > PREVIEW_PNG_MAX_EDGE || height > PREVIEW_PNG_MAX_EDGE ||
+      !receipt || svgDigest !== receipt.svgDigest || ![sha256, svgDigest, rendererBuildDigest].every(s => s.length === 71 && digestPattern.test(s)) ||
+      bytes.length < 44 || bytes.length % 4 !== 0 || bytes.length / 4 * 3 - padding > PREVIEW_PNG_MAX_BYTES ||
+      /[^A-Za-z0-9+/]/.test(bytes.slice(0, bytes.length - padding))) {
+    throw new VectorGraphicsValidationError("Invalid raster preview");
+  }
+  // Inspect the fixed PNG signature and IHDR fields; the browser decodes the
+  // full image before swapping the visible preview.
+  const header = Uint8Array.from(atob(bytes.slice(0, 32)), char => char.charCodeAt(0));
+  const view = new DataView(header.buffer);
+  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+      view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452 ||
+      view.getUint32(16) !== width || view.getUint32(20) !== height) {
+    throw new VectorGraphicsValidationError("Invalid raster preview header");
+  }
+  return { mime: "image/png", width, height, bytes, sha256, svgDigest, rendererBuildDigest };
+}
+
 export function validateCompileResponse(value: unknown): SceneCompileResponse {
   const obj = expectClosedObject(
     value,
-    ["sessionId", "revision", "draftInputDigest", "svg", "receipt", "metrics", "diagnostics"],
+    ["sessionId", "revision", "draftInputDigest", "svg", "rasterPreview", "receipt", "metrics", "diagnostics"],
     "compile response",
   );
+  const receipt = obj.receipt ? validateReceipt(obj.receipt) : undefined;
+  const rasterPreview = obj.rasterPreview === undefined ? undefined : validateRasterPreview(obj.rasterPreview, receipt);
+  if (rasterPreview && obj.svg !== undefined) throw new VectorGraphicsValidationError("Compile response has multiple previews");
   return {
     sessionId: expectString(obj.sessionId, "compile.sessionId"),
     revision: expectNonNegativeInteger(obj.revision, "compile.revision"),
     draftInputDigest: expectString(obj.draftInputDigest, "compile.draftInputDigest"),
-    svg: typeof obj.svg === "string" ? expectString(obj.svg, "compile.svg", 16 * 1024 * 1024) : undefined,
-    receipt: obj.receipt ? validateReceipt(obj.receipt) : undefined,
+    svg: typeof obj.svg === "string" ? expectString(obj.svg, "compile.svg", 4 * 1024 * 1024) : undefined,
+    rasterPreview,
+    receipt,
     metrics: obj.metrics ? validateMetrics(obj.metrics) : undefined,
     diagnostics: validateDiagnostics(obj.diagnostics),
   };

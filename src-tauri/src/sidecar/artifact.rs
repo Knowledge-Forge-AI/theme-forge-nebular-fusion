@@ -536,7 +536,7 @@ fn native_path_for_target(target: &str) -> io::Result<String> {
     ))
 }
 
-/// Reviewed closed-input identities per build target. The runtime is the official Node 22.23.4
+/// Reviewed closed-input identities per build target. The runtime is the official Node 22.23.5
 /// executable of the embedded runtime authority (tools/node-runtime-authority.mjs); the native addon
 /// is the prebuild shipped in the authenticated Stellar Burst 0.6.1 core package. A binary accepts only
 /// a payload prepared for the target it was compiled for.
@@ -553,22 +553,22 @@ struct ClosedInputPins {
 const CLOSED_INPUT_PINS: [ClosedInputPins; 3] = [
     ClosedInputPins {
         target: "aarch64-apple-darwin",
-        runtime_sha256: "2cc28a1880d0774616959f2210ee739bffa6ac695c887e8988a496a21271f6c0",
-        runtime_size: 113_002_944,
+        runtime_sha256: "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
+        runtime_size: 113_024_160,
         native_sha256: "2f842ce43f62c76b04884a92980037067c8e55dfd183c86e788f1c3ac8a533c8",
         native_size: 53_344,
     },
     ClosedInputPins {
         target: "aarch64-unknown-linux-gnu",
-        runtime_sha256: "7e48183361053f039294fbbc3ba586722fe756bf296d6cb8195356d10819cd16",
-        runtime_size: 122_293_360,
+        runtime_sha256: "bb71f797d1b3d156d012c59b152c413cf7d4940156cafcde28f1731201ceaf1c",
+        runtime_size: 122_295_568,
         native_sha256: "67fb6b85f339a7c2f43ababa20434b26a3ea9bb65b17e70257a03c07810beb79",
         native_size: 73_336,
     },
     ClosedInputPins {
         target: "x86_64-unknown-linux-gnu",
-        runtime_sha256: "94efd062ed066c1a0b332e18249859c905e920eeada5df55d24c99b919629a90",
-        runtime_size: 124_902_584,
+        runtime_sha256: "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+        runtime_size: 124_909_296,
         native_sha256: "a2999fc9ac1b1f0a31600595f7069e10aadb032f01059b4d7e64ed80cd8a38a8",
         native_size: 27_240,
     },
@@ -610,10 +610,29 @@ struct CompiledPins {
 
 #[cfg(nebular_source_build)]
 #[derive(Debug, Deserialize)]
+#[serde(tag = "schema", deny_unknown_fields)]
+enum PinnedSceneBinding {
+    #[serde(rename = "tfsb.nebular-scene-binding-v1")]
+    Stock(PinnedStockSceneBinding),
+    #[serde(rename = "tfsb.nebular-framed-scene-binding-v1")]
+    Framed(PinnedFramedSceneBinding),
+}
+
+#[cfg(nebular_source_build)]
+impl PinnedSceneBinding {
+    fn node(&self) -> &PinnedSceneRuntimeIdentity {
+        match self {
+            Self::Stock(binding) => &binding.node,
+            Self::Framed(binding) => &binding.node,
+        }
+    }
+}
+
+#[cfg(nebular_source_build)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[allow(dead_code)]
-struct PinnedSceneBinding {
-    schema: String,
+struct PinnedStockSceneBinding {
     engine_schema: String,
     capability: String,
     compatibility: u64,
@@ -629,6 +648,32 @@ struct PinnedSceneBinding {
     files: Vec<PinnedFileRecord>,
     inventory: Vec<PinnedFileRecord>,
     file_count: u64,
+}
+
+#[cfg(nebular_source_build)]
+#[derive(Debug, Deserialize)]
+enum PinnedFramedWireProtocol {
+    #[serde(rename = "dense-frame-v1")]
+    DenseFrameV1,
+}
+
+#[cfg(nebular_source_build)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+struct PinnedFramedSceneBinding {
+    wire_protocol: PinnedFramedWireProtocol,
+    source_identity: String,
+    manifest_sha256: String,
+    core_archive_sha256: String,
+    node: PinnedSceneRuntimeIdentity,
+    runtime: PinnedSceneRuntimeIdentity,
+    adapter_sha256: String,
+    files: Vec<PinnedFileRecord>,
+    inventory: Vec<PinnedFileRecord>,
+    file_count: u64,
+    bytes: u64,
+    sha256: String,
 }
 
 #[cfg(nebular_source_build)]
@@ -712,8 +757,8 @@ fn verify_manifest(
             || manifest.source.source_candidate.as_deref() != Some(&pins.source_candidate)
             || manifest.target != pins.target
             || manifest != &pins.sidecar_manifest
-            || pins.scene.node.sha256 != manifest.runtime.sha256
-            || pins.scene.node.bytes != manifest.runtime.size
+            || pins.scene.node().sha256 != manifest.runtime.sha256
+            || pins.scene.node().bytes != manifest.runtime.size
             || pins.loom.node.sha256 != manifest.runtime.sha256
             || pins.loom.node.bytes != manifest.runtime.size
         {
@@ -747,7 +792,7 @@ fn verify_manifest(
             || !valid_hex(&tarball.sha256, 64)
             || tarball.size > MAX_FILE_BYTES
             || !valid_sri(&tarball.sri)
-            || manifest.runtime.version != "22.23.4"
+            || manifest.runtime.version != "22.23.5"
             || manifest.runtime.v8 != "12.4.254.21-node.57"
             || manifest.runtime.target != pins.target
             || manifest.runtime.mode != 0o755
@@ -1668,6 +1713,9 @@ mod tests {
         });
         let parsed: super::PinnedSceneBinding =
             serde_json::from_value(scene.clone()).map_err(io::Error::other)?;
+        let super::PinnedSceneBinding::Stock(parsed) = parsed else {
+            return Err(io::Error::other("stock scene pin parsed as framed"));
+        };
         assert_eq!(parsed.file_count, 1);
         assert_eq!(parsed.files.len(), 1);
         assert_eq!(parsed.inventory.len(), 1);
@@ -1682,6 +1730,44 @@ mod tests {
         let mut wrong_type = scene.clone();
         wrong_type["node"]["bytes"] = serde_json::json!("112925600");
         assert!(serde_json::from_value::<super::PinnedSceneBinding>(wrong_type).is_err());
+
+        let mut framed = scene.clone();
+        let framed_map = framed
+            .as_object_mut()
+            .ok_or_else(|| io::Error::other("scene object"))?;
+        for stock_field in [
+            "engineSchema",
+            "capability",
+            "compatibility",
+            "compilerLevel",
+            "metadataVersion",
+            "sourceTreeDigest",
+        ] {
+            assert!(framed_map.remove(stock_field).is_some());
+        }
+        framed["schema"] = serde_json::json!("tfsb.nebular-framed-scene-binding-v1");
+        framed["wireProtocol"] = serde_json::json!("dense-frame-v1");
+        framed["manifestSha256"] = serde_json::json!("a".repeat(64));
+        framed["coreArchiveSha256"] = serde_json::json!("b".repeat(64));
+        let actual: super::PinnedSceneBinding =
+            serde_json::from_value(framed.clone()).map_err(io::Error::other)?;
+        assert!(matches!(actual, super::PinnedSceneBinding::Framed(_)));
+        assert_eq!(actual.node().bytes, 112925600);
+        for (key, value) in [
+            ("unexpected", serde_json::json!(true)),
+            ("schema", serde_json::json!("unknown")),
+            ("wireProtocol", serde_json::json!("json")),
+            ("manifestSha256", serde_json::json!(0)),
+        ] {
+            let mut invalid = framed.clone();
+            invalid[key] = value;
+            assert!(serde_json::from_value::<super::PinnedSceneBinding>(invalid).is_err());
+        }
+        framed
+            .as_object_mut()
+            .ok_or_else(|| io::Error::other("framed scene object"))?
+            .remove("coreArchiveSha256");
+        assert!(serde_json::from_value::<super::PinnedSceneBinding>(framed).is_err());
 
         let mut missing_required = scene;
         missing_required

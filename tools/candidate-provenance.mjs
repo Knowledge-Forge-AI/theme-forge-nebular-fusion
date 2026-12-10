@@ -16,7 +16,8 @@ import { CANDIDATE_VERSION, TARGETS, resourcePreparationPlan } from "./platform-
 /** @typedef {JsonRecord & { path: string, identity: string }} ResourceRecord */
 /** @typedef {JsonRecord & { source: string, output: string, producer: string }} ReceiptComponent */
 /** @typedef {JsonRecord & { identity: string, resources: ResourceRecord[], externalBin: ResourceRecord[] }} PreparationRecord */
-/** @typedef {JsonRecord & { schema: "nebular-build-receipt-v1", identity: string, sourceCandidate: string, version: string, target: string, mode: "nix-source" | "portable-source", toolchains: Record<string, string>, components: Record<string, ReceiptComponent>, settings: string, preparation: PreparationRecord, nativePayload: string }} BuildReceipt */
+/** @typedef {JsonRecord & { identity: string, size: number, version: string, v8: string, admission: "official-release" | "nix-source-policy" }} ReceiptRuntime */
+/** @typedef {JsonRecord & { schema: "nebular-build-receipt-v2", identity: string, sourceCandidate: string, version: string, target: string, mode: "nix-source" | "portable-source", toolchains: Record<string, string>, components: Record<string, ReceiptComponent>, settings: string, runtime: ReceiptRuntime, preparation: PreparationRecord, nativePayload: string }} BuildReceipt */
 /** @typedef {JsonRecord & { schema: "nebular-candidate-provenance-v1", identity: string, source: SourceCandidate, receipt: BuildReceipt }} ProvenanceRecord */
 /** @typedef {JsonRecord & { schema: "nebular-artifact-binding-v1", identity: string, candidateProvenance: string, sourceCandidate: string, target: string, nativePayload: string, artifact: string }} ArtifactBinding */
 /** @typedef {{ sourceCandidate: string, buildReceipts?: Record<string, string>, settings?: string | Record<string, string>, artifactBindings?: Record<string, string[]> }} ProvenanceAuthority */
@@ -162,8 +163,8 @@ export function validateSourceCandidate(value) {
 /** @param {unknown} value @param {unknown} sourceValue @returns {BuildReceipt} */
 export function validateBuildReceipt(value, sourceValue) {
   const source = validateSourceCandidate(sourceValue);
-  envelope(value, "nebular-build-receipt-v1", [
-    "sourceCandidate", "version", "target", "mode", "toolchains", "components", "settings", "preparation", "nativePayload"
+  envelope(value, "nebular-build-receipt-v2", [
+    "sourceCandidate", "version", "target", "mode", "toolchains", "components", "settings", "runtime", "preparation", "nativePayload"
   ]);
   const receipt = /** @type {BuildReceipt} */ (value);
   if (receipt.sourceCandidate !== source.identity || receipt.version !== source.version || !TARGETS.some(t => t.triple === receipt.target)
@@ -192,7 +193,28 @@ export function validateBuildReceipt(value, sourceValue) {
     }
   }
   validateResourceCoverage(receipt, source);
+  validateReceiptRuntime(receipt, source);
   return receipt;
+}
+
+// The receipt's runtime is the shipped sidecar runtime (ADR 0035). Portable-source admits only the
+// official release; nix-source-policy admission exists only in nix-source mode. This module stays
+// free of the runtime authority: verifyBuildInputReceipt compares official-release records with it.
+/** @param {BuildReceipt} receipt @param {SourceCandidate} source @returns {void} */
+function validateReceiptRuntime(receipt, source) {
+  const runtime = receipt.runtime;
+  keys(runtime, ["identity", "size", "version", "v8", "admission"]);
+  if (!sha(runtime.identity) || !Number.isSafeInteger(runtime.size) || runtime.size <= 0
+      || typeof runtime.version !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(runtime.version)
+      || typeof runtime.v8 !== "string" || !/^[0-9A-Za-z.-]{1,64}$/.test(runtime.v8)) fail("runtime record invalid");
+  const sidecar = source.resourcePlans[receipt.target]?.externalBin[0];
+  if (receipt.preparation.externalBin.find(entry => entry.path === sidecar)?.identity !== runtime.identity) {
+    fail("runtime does not match the shipped sidecar runtime");
+  }
+  const admitted = receipt.mode === "nix-source" ? ["official-release", "nix-source-policy"] : ["official-release"];
+  if (typeof runtime.admission !== "string" || !admitted.includes(runtime.admission)) {
+    fail("runtime admission does not match the build mode");
+  }
 }
 
 /** @param {BuildReceipt} receipt @param {SourceCandidate} source @returns {void} */

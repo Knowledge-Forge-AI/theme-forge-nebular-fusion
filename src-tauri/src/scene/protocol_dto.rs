@@ -60,10 +60,25 @@ pub struct SceneDiagnosticDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneCompiledPreview {
-    pub svg: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raster_preview: Option<SceneRasterPreview>,
     pub svg_digest: String,
     pub receipt: SceneReceiptDto,
     pub metrics: SceneMetricsDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneRasterPreview {
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: String,
+    pub sha256: String,
+    pub svg_digest: String,
+    pub renderer_build_digest: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,6 +228,8 @@ pub struct SceneCompileResponse {
     pub draft_input_digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raster_preview: Option<SceneRasterPreview>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub receipt: Option<SceneReceiptDto>,
     #[serde(skip_serializing_if = "Option::is_none")]

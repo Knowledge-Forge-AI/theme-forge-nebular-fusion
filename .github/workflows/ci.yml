@@ -97,7 +97,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.3
+          node-version: 22.23.5
           cache: npm
       - name: Record exact-head receipt
         run: |
@@ -134,18 +134,18 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Run npm audit with a retained structured report
+      - name: Run npm audit with a retained structured report and the TODO gate
         run: |
           status=0
           npm audit --json > .test-reports/frontend/npm-audit.json || status=$?
           node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((a.metadata && a.metadata.vulnerabilities) || a.error || a)); for (const [name, v] of Object.entries(a.vulnerabilities || {})) console.log(name, v.severity, v.range, (v.via || []).map((x) => typeof x === "string" ? x : x.url).join(" "));' .test-reports/frontend/npm-audit.json
-          exit "$status"
-      - name: Run Loom preview npm audit with a retained structured report
+          node tools/ci/npm-audit-gate.mjs --report .test-reports/frontend/npm-audit.json --scope root --npm-status "$status"
+      - name: Run Loom preview npm audit with a retained structured report and the TODO gate
         run: |
           status=0
           npm audit --prefix loom-preview-source --json > .test-reports/frontend/npm-audit-loom-preview.json || status=$?
           node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((a.metadata && a.metadata.vulnerabilities) || a.error || a)); for (const [name, v] of Object.entries(a.vulnerabilities || {})) console.log(name, v.severity, v.range, (v.via || []).map((x) => typeof x === "string" ? x : x.url).join(" "));' .test-reports/frontend/npm-audit-loom-preview.json
-          exit "$status"
+          node tools/ci/npm-audit-gate.mjs --report .test-reports/frontend/npm-audit-loom-preview.json --scope loom-preview --npm-status "$status"
       - run: npm run sidecar:test
       - name: Archive frontend release surface
         run: tar -czf .test-reports/frontend/frontend-dist.tar.gz -C dist .
@@ -182,7 +182,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.3
+          node-version: 22.23.5
           cache: npm
       - name: Record exact-head receipt
         run: |
@@ -203,9 +203,9 @@ jobs:
       - run: npm run build
       - name: Verify Node authenticity
         run: |
-          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.4" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
+          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.5" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
           cp "$RUNNER_TEMP/node-authenticated" .test-reports/nebular/node-runtime
-          cp "$RUNNER_TEMP/node-v22.23.4/SHASUMS256.txt.asc" .test-reports/nebular/node-authenticity/
+          cp "$RUNNER_TEMP/node-v22.23.5/SHASUMS256.txt.asc" .test-reports/nebular/node-authenticity/
       - name: Build and verify sidecar payload twice
         run: |
           ROOT_TGZ=$(find authenticated-inputs/core-tarball -name '*.tgz' -type f -print -quit)
@@ -318,7 +318,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.3
+          node-version: 22.23.5
           cache: npm
       - name: Record exact-head receipt
         run: |
@@ -384,7 +384,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.3
+          node-version: 22.23.5
           cache: npm
       - name: Record exact-head receipt
         run: |
@@ -398,9 +398,9 @@ jobs:
       - run: npm run build
       - name: Verify Node authenticity
         run: |
-          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.4" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
+          node tools/node-runtime-authority.mjs --authenticate-download "$RUNNER_TEMP/node-v22.23.5" --output-node "$RUNNER_TEMP/node-authenticated" --output .test-reports/nebular/node-authenticity/receipt.json
           cp "$RUNNER_TEMP/node-authenticated" .test-reports/nebular/node-runtime
-          cp "$RUNNER_TEMP/node-v22.23.4/SHASUMS256.txt.asc" .test-reports/nebular/node-authenticity/
+          cp "$RUNNER_TEMP/node-v22.23.5/SHASUMS256.txt.asc" .test-reports/nebular/node-authenticity/
       - name: Build and verify sidecar payload twice
         run: |
           ROOT_TGZ=$(find authenticated-inputs/core-tarball -name '*.tgz' -type f -print -quit)
@@ -519,7 +519,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
-          node-version: 22.23.3
+          node-version: 22.23.5
           cache: npm
       - name: Record exact-head receipt
         run: |

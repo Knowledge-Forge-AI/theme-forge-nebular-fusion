@@ -153,6 +153,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
   const [compileError, setCompileError] = useState<string | null>(null);
   const [publicationError, setPublicationError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<readonly SceneDiagnosticDto[]>([]);
   const [metrics, setMetrics] = useState<SceneMetricsDto | null>(null);
   const [receipt, setReceipt] = useState<SceneReceiptDto | null>(null);
@@ -308,7 +309,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
   const canSaveOrExport = !compileError && !isCompiling && previewRevision === revision && receipt !== null;
 
   // Trigger Compilation with Stale Response Discarding
-  const triggerCompile = async () => {
+  const triggerCompile = async (adoptedDraft?: SceneDraftResponse) => {
     if (!isMountedRef.current || !editQueueRef.current) return;
     // Snapshot the complete adopted binding. Native equality treats absent source
     // and token identities as meaningful, including after Open, Bind and Save.
@@ -318,7 +319,15 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     setCompileError(null);
 
     try {
-      const response = await bridge.compileScene({ expected: compileExpected });
+      const response = adoptedDraft?.compiled
+        ? {
+            ...adoptedDraft.compiled,
+            sessionId: adoptedDraft.sessionId,
+            revision: adoptedDraft.revision,
+            draftInputDigest: adoptedDraft.draftInputDigest,
+            diagnostics: adoptedDraft.diagnostics,
+          }
+        : await bridge.compileScene({ expected: compileExpected });
 
       // Stale check: discard out-of-order stale compilation responses
       if (
@@ -337,9 +346,10 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
       if (response.metrics) setMetrics(response.metrics);
       if (response.receipt) setReceipt(response.receipt);
 
-      if (response.svg) {
+      const preview = response.rasterPreview ?? response.svg;
+      if (preview) {
         const updateResult = await blobPreviewRef.current.updatePreview(
-          response.svg,
+          preview,
           response.revision,
           () =>
             isMountedRef.current &&
@@ -512,6 +522,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         preset,
         profile,
       });
+      setImportError(null);
       sessionIdRef.current = draft.sessionId;
       latestRevisionRef.current = draft.revision;
       setSessionId(draft.sessionId);
@@ -543,6 +554,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         replacementIntentId: `replace-${Date.now()}`,
       });
       if (!res.cancelled && res.draft) {
+        setImportError(null);
         const draft = res.draft;
         sessionIdRef.current = draft.sessionId;
         latestRevisionRef.current = draft.revision;
@@ -568,6 +580,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
       return;
     }
     setIsActionInProgress(true);
+    setImportError(null);
     try {
       await flushBeforeAction();
       const expected = editQueueRef.current?.getExpected();
@@ -575,22 +588,29 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         expected,
         replacementIntentId: `replace-${Date.now()}`,
       });
-      if (!res.cancelled && res.draft) {
-        const draft = res.draft;
-        sessionIdRef.current = draft.sessionId;
-        latestRevisionRef.current = draft.revision;
-        setSessionId(draft.sessionId);
-        setRevision(draft.revision);
-        setDraftInputDigest(draft.draftInputDigest);
-        setSourceId(draft.sourceId);
-        setDirty(draft.dirty);
-        setScene(draft.scene);
-        setSelectedLayerIndex(null);
-        editQueueRef.current = new SerializedEditQueue(bridge, draft);
-        await triggerCompile();
+      if (res.cancelled) return;
+      if (!res.draft) {
+        setImportError(
+          res.reasonCodes.includes("UNSUPPORTED_CONTOUR_PAIR")
+            ? "The SVG uses paired contours inside a symbol. Expand the symbol before importing."
+            : "The selected SVG could not be imported.",
+        );
+        return;
       }
+      const draft = res.draft;
+      sessionIdRef.current = draft.sessionId;
+      latestRevisionRef.current = draft.revision;
+      setSessionId(draft.sessionId);
+      setRevision(draft.revision);
+      setDraftInputDigest(draft.draftInputDigest);
+      setSourceId(draft.sourceId);
+      setDirty(draft.dirty);
+      setScene(draft.scene);
+      setSelectedLayerIndex(null);
+      editQueueRef.current = new SerializedEditQueue(bridge, draft);
+      await triggerCompile(draft);
     } catch (err) {
-      setCompileError(sanitizeErrorMessage(err));
+      setImportError(sanitizeErrorMessage(err));
     } finally {
       setIsActionInProgress(false);
     }
@@ -857,6 +877,20 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         onCancelExportPlan={() => setPendingExportPlan(null)}
         onBindTokens={handleBindTokens}
       />
+
+      {importError && (
+        <div className="preview-error-alert publication-error-alert" role="alert">
+          <div><strong>SVG import:</strong> {importError}</div>
+          <button
+            type="button"
+            className="toolbar-btn cancel-btn"
+            onClick={() => setImportError(null)}
+            aria-label="Dismiss SVG import error"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Publication Error Feedback */}
       {publicationError && (

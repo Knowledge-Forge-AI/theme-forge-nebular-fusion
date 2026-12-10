@@ -163,6 +163,7 @@ impl SceneState {
         session.invalidate_evidence();
         session.token_snapshot_id = None;
         session.current_scene = scene;
+        session.compact_paths = false;
         session.source_id = None;
         session.source_path = None;
         session.source_display_name = None;
@@ -173,6 +174,7 @@ impl SceneState {
             .svg
             .as_ref()
             .map(|s| compute_sha256(s.as_bytes()));
+        session.raster_preview = compile_output.raster_preview;
         session.receipt = compile_output.receipt;
         session.metrics = compile_output.metrics;
         session.diagnostics = compile_output.diagnostics;
@@ -234,6 +236,7 @@ impl SceneState {
         session.invalidate_evidence();
         session.token_snapshot_id = None;
         session.current_scene = scene;
+        session.compact_paths = false;
         session.source_id = Some(source_id);
         session.source_path = Some(path);
         session.source_display_name = display;
@@ -244,6 +247,7 @@ impl SceneState {
             .svg
             .as_ref()
             .map(|s| compute_sha256(s.as_bytes()));
+        session.raster_preview = compile_output.raster_preview;
         session.receipt = compile_output.receipt;
         session.metrics = compile_output.metrics;
         session.diagnostics = compile_output.diagnostics;
@@ -260,74 +264,104 @@ impl SceneState {
         path: PathBuf,
         reservation: ReplacementReservation,
     ) -> StudioResult<SceneImportResponse> {
-        self.lock()?.validate_replacement_intent(&reservation)?;
-        let bytes = read_selected_bytes(&path, MAX_SVG_FILE_BYTES)?;
+        let result = self.import_selected_svg(path, &reservation);
+        if result.is_err()
+            && let Ok(mut session) = self.lock()
+        {
+            session.cancel_replacement_intent(&reservation);
+        }
+        result
+    }
+
+    fn import_selected_svg(
+        &self,
+        path: PathBuf,
+        reservation: &ReplacementReservation,
+    ) -> StudioResult<SceneImportResponse> {
+        self.lock()?.validate_replacement_intent(reservation)?;
         let source_id = crate::scene::io::selected_source_id(&path)?;
+        let bytes = read_selected_bytes(&path, self.shared.runner.selected_svg_limit()?)?;
         let source_digest = compute_sha256(&bytes);
         let svg_text = String::from_utf8(bytes)
             .map_err(|_| StudioCommandError::new(StudioReasonCode::ProtocolInvalid))?;
 
-        let import_result = self.shared.runner.import_svg(&svg_text)?;
-
-        if import_result.classification.as_deref() == Some("SUPPORTED_IMPORT")
-            && let Some(imported_scene) = import_result.imported_scene
-        {
-            let compile_output = self.shared.runner.compile(&imported_scene, false)?;
-            if !compile_output.valid {
-                let mut session = self.lock()?;
-                session.cancel_replacement_intent(&reservation);
-                return Err(StudioCommandError::new(StudioReasonCode::ProtocolInvalid));
+        let mut import = self.shared.runner.import_svg(&svg_text)?;
+        let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
+        let supported =
+            import.valid && import.classification.as_deref() == Some("SUPPORTED_IMPORT");
+        let dense = matches!(
+            import.wire_protocol,
+            crate::sidecar::scene_artifact::SceneWireProtocol::DenseFrameV1
+        );
+        let draft = if !supported {
+            self.lock()?.cancel_replacement_intent(reservation);
+            None
+        } else {
+            let scene = if dense {
+                let canonical = import.canonical_json.as_deref().ok_or_else(invalid)?;
+                serde_json::from_str::<VectorScene>(canonical).map_err(|_| invalid())?
+            } else {
+                import.imported_scene.take().ok_or_else(invalid)?
+            };
+            if dense
+                && (svg_text.len() > MAX_SVG_FILE_BYTES
+                    || import.reviewed_compact
+                    || scene.has_contour_pairs())
+                && import.svg.as_deref() != Some(svg_text.as_str())
+            {
+                return Err(invalid());
             }
+            let legacy_compile = if dense {
+                None
+            } else {
+                Some(self.shared.runner.compile(&scene, false)?)
+            };
+            let output = legacy_compile.as_ref().unwrap_or(&import);
+            if !output.valid {
+                return Err(invalid());
+            }
+            let canonical = serde_json::to_string(&scene)
+                .map_err(|_| StudioCommandError::new(StudioReasonCode::DomainFailed))?;
+            let draft_digest = compute_sha256(canonical.as_bytes());
 
             let mut session = self.lock()?;
-            session.validate_replacement_intent(&reservation)?;
-
+            session.validate_replacement_intent(reservation)?;
             if source_id != crate::scene::io::selected_source_id(&path)? {
                 return Err(StudioCommandError::new(StudioReasonCode::ContextStale));
             }
             session.next_revision()?;
             session.invalidate_evidence();
             session.token_snapshot_id = None;
-            session.current_scene = imported_scene;
+            session.current_scene = scene;
+            session.compact_paths = dense && import.reviewed_compact;
             session.source_id = Some(source_id);
             session.source_display_name = display_name(&path);
             session.source_path = Some(path);
             session.source_digest = Some(source_digest);
-            session.validated_json = compile_output.canonical_json.clone();
-            session.compiled_svg = compile_output.svg.clone();
-            session.compiled_svg_digest = compile_output
+            session.validated_json = output.canonical_json.clone();
+            session.compiled_svg = output.svg.clone();
+            session.compiled_svg_digest = output
                 .svg
                 .as_ref()
-                .map(|s| compute_sha256(s.as_bytes()));
-            session.receipt = compile_output.receipt;
-            session.metrics = compile_output.metrics;
-            session.diagnostics = compile_output.diagnostics;
+                .map(|svg| compute_sha256(svg.as_bytes()));
+            session.raster_preview = output.raster_preview.clone();
+            session.receipt = output.receipt.clone();
+            session.metrics = output.metrics.clone();
+            session.diagnostics = output.diagnostics.clone();
             session.dirty = true;
-
-            session.update_canonical()?;
+            session.canonical_json = canonical;
+            session.draft_input_digest = draft_digest;
             session.active_replacement_intent = None;
-
-            Ok(SceneImportResponse {
-                cancelled: false,
-                classification: import_result.classification,
-                reason_codes: import_result.reason_codes,
-                draft: Some(session.draft_response()),
-                normalizations: import_result.normalizations,
-                diagnostics: import_result.diagnostics,
-            })
-        } else {
-            let mut session = self.lock()?;
-            session.cancel_replacement_intent(&reservation);
-
-            Ok(SceneImportResponse {
-                cancelled: false,
-                classification: import_result.classification,
-                reason_codes: import_result.reason_codes,
-                draft: None,
-                normalizations: import_result.normalizations,
-                diagnostics: import_result.diagnostics,
-            })
-        }
+            Some(session.draft_response())
+        };
+        Ok(SceneImportResponse {
+            cancelled: false,
+            classification: import.classification,
+            reason_codes: import.reason_codes,
+            draft,
+            normalizations: import.normalizations,
+            diagnostics: import.diagnostics,
+        })
     }
 
     pub fn edit(&self, request: SceneEditRequest) -> StudioResult<SceneDraftResponse> {
@@ -338,7 +372,7 @@ impl SceneState {
     }
 
     pub fn compile(&self, request: SceneCompileRequest) -> StudioResult<SceneCompileResponse> {
-        let (scene, session_id, revision, draft_input_digest) = {
+        let (scene, session_id, revision, draft_input_digest, compact_paths) = {
             let session = self.lock()?;
             session.check_expected(&request.expected)?;
             (
@@ -346,13 +380,15 @@ impl SceneState {
                 session.session_id.clone(),
                 session.revision,
                 session.draft_input_digest.clone(),
+                session.compact_paths,
             )
         };
 
-        let compile_output = self
-            .shared
-            .runner
-            .compile(&scene, request.dry_run.unwrap_or(false))?;
+        let compile_output = self.shared.runner.compile_with_spelling(
+            &scene,
+            request.dry_run.unwrap_or(false),
+            compact_paths,
+        )?;
 
         let mut session = self.lock()?;
         if session.disposed {
@@ -362,9 +398,11 @@ impl SceneState {
         if session.session_id == session_id && session.revision == revision {
             session.validated_json = compile_output.canonical_json.clone();
             session.compiled_svg = compile_output.svg.clone();
-            if let Some(ref svg) = compile_output.svg {
-                session.compiled_svg_digest = Some(compute_sha256(svg.as_bytes()));
-            }
+            session.compiled_svg_digest = compile_output
+                .svg
+                .as_ref()
+                .map(|svg| compute_sha256(svg.as_bytes()));
+            session.raster_preview = compile_output.raster_preview.clone();
             session.receipt = compile_output.receipt.clone();
             session.metrics = compile_output.metrics.clone();
             session.diagnostics = compile_output.diagnostics.clone();
@@ -374,7 +412,12 @@ impl SceneState {
             session_id,
             revision,
             draft_input_digest,
-            svg: compile_output.svg,
+            svg: if compile_output.raster_preview.is_none() {
+                compile_output.svg
+            } else {
+                None
+            },
+            raster_preview: compile_output.raster_preview,
             receipt: compile_output.receipt,
             metrics: compile_output.metrics,
             diagnostics: compile_output.diagnostics,
@@ -947,6 +990,7 @@ impl SceneState {
 
         session.next_revision()?;
         session.current_scene = verification.verified_scene;
+        session.compact_paths = false;
         session.dirty = true;
         session.source_id = None;
         session.source_path = None;

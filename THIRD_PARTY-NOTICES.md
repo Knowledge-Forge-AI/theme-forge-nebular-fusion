@@ -5,14 +5,14 @@ commercial license. Third-party packages retain their own licenses.
 
 Direct runtime dependencies:
 
-- Node.js 22.23.4 — MIT and bundled third-party terms; the complete upstream
+- Node.js 22.23.5 — MIT and bundled third-party terms; the complete upstream
   license is retained in `legal/node-LICENSE.txt` and copied into the sidecar.
 
 - React and React DOM 19.2.8 — MIT.
 - Tauri JavaScript API 2.11.1 — Apache-2.0 OR MIT.
 - Tauri Rust crate 2.11.5 — Apache-2.0 OR MIT.
-- Serde 1.0.229 — MIT OR Apache-2.0.
-- Serde JSON 1.0.151 — MIT OR Apache-2.0.
+- Serde 1.0.230 — MIT OR Apache-2.0.
+- Serde JSON 1.0.157 — MIT OR Apache-2.0.
 - SHA-2 0.10.9 — MIT OR Apache-2.0.
 - Tauri dialog plugin 2.7.2 — Apache-2.0 OR MIT. Its native picker graph
   includes `rfd` 0.16.0 and platform bindings; the exact inventory and

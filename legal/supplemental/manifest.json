@@ -520,25 +520,25 @@
       }
     },
     "packageSize": 1710,
-    "packageSha256": "f9d70bba198317d9f1f8bc8e489708493904ca2bc2f93c43e14fb3d5308d1969",
-    "lockSize": 207196,
-    "lockSha256": "93460393472204ff181f16ac415821a2b9e84f54beb13333895934eba651df15"
+    "packageSha256": "7d974348fef54fca2d76e0a96046e9acc84d298f5bd7abb54aca1850dc1b3a57",
+    "lockSize": 229105,
+    "lockSha256": "ae73bbcbda28d9a9d9fcae85e26d51b7afc0c68a6bb6e1b92ee81b9fb0de8ff7"
   },
   "frontendPackages": [
     {
       "name": "astro",
-      "version": "7.3.3",
+      "version": "7.4.7",
       "license": "MIT",
       "role": "distributed-static-runtime",
       "lockPackagePath": "node_modules/astro",
       "packageManifest": {
-        "path": "frontend/astro-7.3.3/package.json",
-        "size": 8348,
-        "sha256": "52e1cf1509a5762418fc014c00b1af5120f1d64a2a11a64779304e47f2e7bc30"
+        "path": "frontend/astro-7.4.7/package.json",
+        "size": 8349,
+        "sha256": "3273454b58ce1825b82c7e9901b2748f05695a7172c2587dd717e121413b8d29"
       },
       "files": [
         {
-          "path": "frontend/astro-7.3.3/LICENSE",
+          "path": "frontend/astro-7.4.7/LICENSE",
           "size": 3628,
           "sha256": "4aa72be797aad0e5e21827eaae6a1df9e122d7a401f07d2c308a6b9a5f0e1278",
           "role": "license-text"

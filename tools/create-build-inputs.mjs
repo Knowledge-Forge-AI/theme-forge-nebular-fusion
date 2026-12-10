@@ -26,6 +26,7 @@ import { defaultSnapshotReader } from "./fs-snapshot.mjs";
  * toolchains: Record<ToolchainName, string> & { npm: string },
  * execution?: { environment?: Record<string, string>, cargoConfig?: string, cargoHome?: string, npmCache?: string, frontendModules?: string, previewModules?: string, cwd?: string },
  * embeddedRuntime?: string,
+ * framedScene?: BuildInputs["framedScene"],
  * }} BuildObservations */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -144,6 +145,7 @@ export async function createBuildInputs(spec, { reader = defaultSnapshotReader }
       identity: digest(await readFile(runtimePath)),
     };
   }
+  if (Object.hasOwn(spec, "framedScene")) inputs.framedScene = spec.framedScene;
   await validateBuildInputs(inputs);
   return inputs;
 }

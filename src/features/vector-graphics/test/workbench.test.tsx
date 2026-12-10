@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { VectorGraphicsLab } from "../components/VectorGraphicsLab";
 import { MockVectorGraphicsBridge } from "../mock-bridge";
-import { VectorGraphicsValidationError } from "../vector-graphics-bridge";
+import { validateImportResponse, VectorGraphicsValidationError } from "../vector-graphics-bridge";
 
 describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
   let createdBlobUrls: string[] = [];
@@ -50,6 +50,48 @@ describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
     // Verify metrics bar
     expect(await screen.findByTestId("metrics-bar")).toBeTruthy();
     expect(screen.getByText(/Elements: 3/)).toBeTruthy();
+  });
+
+  it("adopts a validated PNG preview from SVG import without recompiling the draft", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const bridge = new MockVectorGraphicsBridge();
+    const compile = vi.spyOn(bridge, "compileScene");
+    const importSvg = bridge.importSvg.bind(bridge);
+    const svgDigest = `sha256:${"1".repeat(64)}`;
+    vi.spyOn(bridge, "importSvg").mockImplementation(async request => {
+      const result = await importSvg(request);
+      const initial = await compile.mock.results[0]?.value;
+      if (!result.draft || !initial?.receipt || !initial.metrics) throw new Error("Missing preview fixture");
+      return validateImportResponse({
+        ...result,
+        draft: {
+          ...result.draft,
+          compiled: {
+            svgDigest,
+            receipt: { ...initial.receipt, svgDigest },
+            metrics: initial.metrics,
+            rasterPreview: {
+              mime: "image/png",
+              width: 1,
+              height: 1,
+              bytes: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",
+              sha256: `sha256:${"2".repeat(64)}`,
+              svgDigest,
+              rendererBuildDigest: `sha256:${"3".repeat(64)}`,
+            },
+          },
+        },
+      });
+    });
+
+    render(<VectorGraphicsLab bridge={bridge} />);
+    await screen.findByTestId("inert-blob-img");
+    fireEvent.click(screen.getByRole("button", { name: "Import SVG" }));
+    await screen.findByText("Revision 2");
+    await waitFor(() => expect(vi.mocked(URL.createObjectURL)).toHaveBeenLastCalledWith(expect.objectContaining({ type: "image/png" })));
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("stale-preview-badge")).toBeNull();
+    expect((screen.getByRole("button", { name: "Save As Plan" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("New clears the previous token binding before compiling", async () => {
@@ -115,6 +157,36 @@ describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
     await waitFor(() => expect(createdBlobUrls).toHaveLength(2));
     expect(screen.queryByTestId("stale-preview-badge")).toBeNull();
     expect((screen.getByRole("button", { name: "Save As Plan" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("reports an unsupported SVG while preserving the current preview and export controls", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const bridge = new MockVectorGraphicsBridge();
+    const importSvg = vi.spyOn(bridge, "importSvg").mockResolvedValueOnce(validateImportResponse({
+      cancelled: false,
+      classification: "UNSUPPORTED_IMPORT",
+      reasonCodes: ["UNSUPPORTED_CONTOUR_PAIR"],
+      normalizations: [],
+      diagnostics: [{ code: "UNSUPPORTED_CONTOUR_PAIR", message: "private diagnostic" }],
+    }));
+    render(<VectorGraphicsLab bridge={bridge} />);
+    const preview = await screen.findByTestId("inert-blob-img");
+    const original = preview.getAttribute("src");
+
+    fireEvent.click(screen.getByRole("button", { name: "Import SVG" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Expand the symbol before importing.");
+    expect(screen.queryByText(/private diagnostic/)).toBeNull();
+    expect(screen.getByText("Revision 1")).toBeTruthy();
+    expect(preview.getAttribute("src")).toBe(original);
+    expect((screen.getByRole("button", { name: "Export SVG Plan" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(createdBlobUrls).toHaveLength(1);
+    expect(revokedBlobUrls).toHaveLength(0);
+
+    await waitFor(() => expect((screen.getByRole("button", { name: "Import SVG" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Import SVG" }));
+    await screen.findByText("Revision 2");
+    expect(importSvg).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Expand the symbol/)).toBeNull();
   });
 
   it("refreshes with the token snapshot binding after Bind", async () => {

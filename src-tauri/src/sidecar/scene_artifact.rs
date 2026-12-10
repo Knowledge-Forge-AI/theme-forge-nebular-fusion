@@ -10,8 +10,18 @@ use sha2::{Digest, Sha256};
 
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum SceneWireProtocol {
+    #[default]
+    Json,
+    DenseFrameV1,
+}
+
 #[derive(Deserialize)]
 struct Binding {
+    #[serde(default, rename = "wireProtocol")]
+    wire_protocol: SceneWireProtocol,
     node: Runtime,
     files: Vec<Member>,
 }
@@ -119,6 +129,7 @@ fn target_runtime(binding: Binding) -> StudioResult<Binding> {
     Ok(Binding {
         node,
         files: binding.files,
+        wire_protocol: binding.wire_protocol,
     })
 }
 
@@ -153,7 +164,7 @@ fn loom_binding() -> StudioResult<Binding> {
     )
 }
 
-pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<()> {
+pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<SceneWireProtocol> {
     let binding: Binding = scene_binding()?;
     let root = adapter
         .parent()
@@ -185,7 +196,7 @@ pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<()> {
         }
         authenticate_file(&root.join(member.path), member.bytes, &member.sha256)?;
     }
-    Ok(())
+    Ok(binding.wire_protocol)
 }
 
 pub(crate) const THEME_ADAPTER_BYTES: &[u8] =

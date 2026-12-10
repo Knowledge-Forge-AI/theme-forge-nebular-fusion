@@ -4,6 +4,7 @@ public/preview/
 src-tauri/gen/
 src-tauri/target/
 src-tauri/loom-payload/
+src-tauri/solar-sail-payload/
 .downloaded-artifacts/
 .test-reports/
 src-tauri/scene-payload/
