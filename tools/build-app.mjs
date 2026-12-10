@@ -11,6 +11,7 @@ import { authenticateNativeRuntimeInput, stageNativeRuntime, verifyRuntimeSource
 import { targetForHost, APPLICATION_NAME, resourceDirectories, resourcePreparationPlan, tauriRustTargetPlan } from "./platform-targets.mjs";
 import { loadBuildInputs, sourceBuildPathPolicy, sourcePathRemapFlags } from "./build-inputs.mjs";
 import { finalizeDarwinAppBundle } from "./finalize-darwin-bundle.mjs";
+import { admitRustTool, declaredRustVersion, tauriCliCommand } from "./build-toolchain-policy.mjs";
 
 if (process.argv.length !== 2) throw new Error("This command builds the default-feature application without extra arguments");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,13 +32,21 @@ const run = (command, args, env = process.env) => {
   if (result.status !== 0) throw new Error("Application build step failed");
 };
 const rustProgram = sourceAuthority ? sourceAuthority.tools.rust : "rustc";
-for (const [tool, version] of [["rustc", "1.98.0"], ["cargo", "1.98.0"]]) {
+const sourceMode = sourceAuthority?.inputs.mode ?? null;
+const rustVersion = declaredRustVersion(root);
+for (const tool of /** @type {const} */ (["rustc", "cargo"])) {
   const program = sourceAuthority ? sourceAuthority.tools[tool === "rustc" ? "rust" : "cargo"] : tool;
   const result = spawnSync(program, ["--version"], { encoding: "utf8", timeout: 10_000 });
-  if (result.status !== 0 || !result.stdout.startsWith(`${tool} ${version} `)) {
-    throw new Error(`Enter the locked product-local environment: ${tool} ${version} is required`);
-  }
+  if (result.error || result.status !== 0) throw new Error(`${tool} --version failed`);
+  admitRustTool({ tool, output: result.stdout, mode: sourceMode, rustVersion });
 }
+const tauriCli = tauriCliCommand({
+  root, mode: sourceMode, external: process.env.NEBULAR_TAURI_CLI, nodePath: process.execPath,
+  probe: (program) => {
+    const result = spawnSync(program, ["--version"], { encoding: "utf8", timeout: 10_000, maxBuffer: 4096 });
+    return { status: result.error ? null : result.status, stdout: result.stdout ?? "" };
+  },
+});
 const rustcVerbose = sourceAuthority
   ? spawnSync(rustProgram, ["-vV"], { encoding: "utf8", timeout: 10_000 })
   : null;
@@ -107,7 +116,7 @@ if (sidecarManifest.target !== productTarget.triple) {
 }
 run(process.execPath, [join(root, "tools/sidecar-verify.mjs"),
   ...(sourceAuthority ? ["--mode", sourceAuthority.inputs.mode, "--build-inputs", process.env.NEBULAR_BUILD_INPUTS] : [])], env);
-run(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--ci",
+run(tauriCli.program, [...tauriCli.args, "build", "--ci",
   ...(sourceAuthority ? ["--config", JSON.stringify({ build: { beforeBuildCommand: "node tools/source-frontend-build.mjs" } })] : []),
   ...(productTarget.os === "darwin" ? ["--bundles", "app"] : ["--no-bundle"]),
   ...rustTargetPlan.tauriArgs, "--", "--locked", "--offline"], env);
