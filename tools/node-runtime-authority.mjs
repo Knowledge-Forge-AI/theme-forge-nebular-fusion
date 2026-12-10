@@ -345,8 +345,9 @@ export function validateLinuxPortableNode(executablePath, targetTriple) {
 // nix-source builds embed the Node.js that the build itself uses (ADR 0034). Its bytes are not the
 // official release, so it is admitted by policy and measured instead of being compared with the table
 // above: same major line as the official runtime, at least the product engines floor, N-API 10, and the
-// build target's platform and architecture. The measured version, V8, digest and size then bind every
-// consumer (sidecar manifest, Scene binding, source-build pins) exactly as the official values do.
+// build target's platform and architecture. The measured version, V8, digest and size then bind the
+// sidecar manifest, the Scene and framed Scene bindings and the source-build pins as the official
+// values do.
 export const NIX_SOURCE_NODE_POLICY = Object.freeze({
   major: Number(EXPECTED_NODE_VERSION.split(".")[0]),
   minimum: "22.23.2",
@@ -364,8 +365,46 @@ function releaseParts(version) {
 }
 
 /**
+ * Checks a probe of a nix-source runtime against NIX_SOURCE_NODE_POLICY for a target.
+ * @param {unknown} data the parsed probe output
+ * @param {string} targetTriple
+ * @returns {{version: string, v8: string, napi: string}}
+ */
+export function admitNixSourceProbe(data, targetTriple) {
+  const target = NODE_RELEASE_IDENTITY.targets?.[targetTriple];
+  if (!target) throw new Error(`No Node runtime target for ${targetTriple}`);
+  const probe = /** @type {Record<string, unknown>} */ (typeof data === "object" && data !== null ? data : {});
+  const parts = typeof probe.node === "string" ? releaseParts(probe.node) : null;
+  const floor = /** @type {number[]} */ (releaseParts(NIX_SOURCE_NODE_POLICY.minimum));
+  const atLeastFloor = parts !== null
+    && (parts[1] > floor[1] || (parts[1] === floor[1] && parts[2] >= floor[2]));
+  if (parts === null || parts[0] !== NIX_SOURCE_NODE_POLICY.major || !atLeastFloor
+      || probe.napi !== NIX_SOURCE_NODE_POLICY.napi
+      || typeof probe.v8 !== "string" || !/^[0-9A-Za-z.-]{1,64}$/.test(probe.v8)
+      || probe.platform !== target.platform || probe.arch !== target.arch) {
+    throw new Error(`nix-source Node runtime is outside the nix-source policy (Node ${NIX_SOURCE_NODE_POLICY.major}.x >= ${NIX_SOURCE_NODE_POLICY.minimum}, N-API ${NIX_SOURCE_NODE_POLICY.napi}, ${target.platform}/${target.arch}): ${JSON.stringify(data)}`);
+  }
+  return { version: /** @type {string} */ (probe.node), v8: probe.v8, napi: probe.napi };
+}
+
+/**
+ * Whether bytes start with the executable header of a target: a 64-bit ARM64 Mach-O for Darwin, a
+ * 64-bit ELF for the target's machine on Linux. A launcher script is not a runtime.
+ * @param {Buffer} bytes @param {{platform: string, arch: string}} target
+ */
+function isTargetExecutable(bytes, target) {
+  if (target.platform === "darwin") {
+    return target.arch === "arm64" && bytes.length >= 32 && bytes.readUInt32LE(0) === 0xfeedfacf && bytes.readUInt32LE(4) === 0x0100000c;
+  }
+  const machine = ELF_MACHINE[/** @type {"arm64" | "x64"} */ (target.arch)];
+  return target.platform === "linux" && machine !== undefined && bytes.length >= 20
+    && bytes.readUInt32BE(0) === 0x7f454c46 && bytes[4] === 2 && bytes.readUInt16LE(18) === machine;
+}
+
+/**
  * Measures the Node.js runtime a nix-source build embeds and checks it against NIX_SOURCE_NODE_POLICY.
- * The runtime must be runnable on this host: a nix-source cross target keeps the official runtime.
+ * The runtime must be a native executable for the target and runnable on this host: a nix-source
+ * cross target keeps the official runtime.
  * @param {string} executablePath
  * @param {string} targetTriple
  * @returns {NixSourceRuntime}
@@ -378,34 +417,28 @@ export function measureNixSourceRuntime(executablePath, targetTriple) {
   }
   const label = "nix-source Node runtime";
   // Package managers expose Node through a link (nixpkgs bin/node). The link is resolved once; the
-  // regular file it names is then opened, executed and re-checked by that resolved path.
+  // regular file it names is then opened, measured and probed.
   const resolvedPath = realpathSync(executablePath);
   const { fd, stat } = openRegular(resolvedPath, label);
   try {
     const bytes = readDescriptor(fd, stat, resolvedPath, label);
-    const probe = spawnSync(resolvedPath, ["-p", NIX_SOURCE_PROBE_SCRIPT], {
+    if (!isTargetExecutable(bytes, target)) {
+      throw new Error(`${label} is not a native ${target.platform}/${target.arch} executable: ${resolvedPath}`);
+    }
+    // Linux executes the measured descriptor itself. Darwin cannot, so the resolved pathname is
+    // executed and must still name the measured inode afterwards, as for the official runtime.
+    const command = process.platform === "linux" ? `/proc/self/fd/${fd}` : resolvedPath;
+    const probe = spawnSync(command, ["-p", NIX_SOURCE_PROBE_SCRIPT], {
       encoding: "utf8", env: { LANG: "C", LC_ALL: "C", TZ: "UTC" }, timeout: 10_000, maxBuffer: 4096,
     });
     if (probe.status !== 0 || probe.error) throw new Error(`Failed to probe ${label} at ${resolvedPath}`);
     requireUnchangedAfterUse(fd, stat, resolvedPath, label);
-    /** @type {{node: unknown, v8: unknown, napi: unknown, arch: unknown, platform: unknown}} */
+    /** @type {unknown} */
     let data;
     try { data = JSON.parse(probe.stdout.trim()); } catch { throw new Error(`${label} probe emitted invalid JSON`); }
-    const parts = typeof data.node === "string" ? releaseParts(data.node) : null;
-    const floor = /** @type {number[]} */ (releaseParts(NIX_SOURCE_NODE_POLICY.minimum));
-    const atLeastFloor = parts !== null
-      && (parts[1] > floor[1] || (parts[1] === floor[1] && parts[2] >= floor[2]));
-    if (parts === null || parts[0] !== NIX_SOURCE_NODE_POLICY.major || !atLeastFloor
-        || data.napi !== NIX_SOURCE_NODE_POLICY.napi
-        || typeof data.v8 !== "string" || !/^[0-9A-Za-z.-]{1,64}$/.test(data.v8)
-        || data.platform !== target.platform || data.arch !== target.arch) {
-      throw new Error(`${label} is outside the nix-source policy (Node ${NIX_SOURCE_NODE_POLICY.major}.x >= ${NIX_SOURCE_NODE_POLICY.minimum}, N-API ${NIX_SOURCE_NODE_POLICY.napi}, ${target.platform}/${target.arch}): ${probe.stdout.trim()}`);
-    }
+    const admitted = admitNixSourceProbe(data, targetTriple);
     /** @type {NixSourceRuntime} */
-    const runtime = Object.freeze({
-      target: targetTriple, version: /** @type {string} */ (data.node), v8: data.v8, napi: data.napi,
-      sha256: sha256(bytes), size: bytes.length,
-    });
+    const runtime = Object.freeze({ target: targetTriple, ...admitted, sha256: sha256(bytes), size: bytes.length });
     nixSourceRuntimes.add(runtime);
     return runtime;
   } finally {

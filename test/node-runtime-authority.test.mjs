@@ -6,7 +6,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostTarget, policyNode } from "./support/nix-source-node.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,7 @@ import {
   validateDarwinPortableNode,
   validateLinuxPortableNode,
   NIX_SOURCE_NODE_POLICY,
+  admitNixSourceProbe,
   expectedRuntimeIdentity,
   isNixSourceRuntime,
   measureNixSourceRuntime,
@@ -404,56 +406,71 @@ describe("Linux runtime archive authentication (hosted Linux release-candidate l
 });
 
 describe("nix-source embedded runtime policy (ADR 0034)", () => {
-  const host = Object.entries(NODE_RELEASE_IDENTITY.targets)
-    .find(([, target]) => target.platform === process.platform && target.arch === process.arch)?.[0];
+  const host = hostTarget;
   const foreign = Object.entries(NODE_RELEASE_IDENTITY.targets)
     .find(([, target]) => target.platform !== process.platform || target.arch !== process.arch)[0];
-  const stub = (name, identity) => {
+  const probe = (identity) => ({ arch: process.arch, platform: process.platform, napi: "10", v8: "12.4.254.21-node.58", node: "22.23.5", ...identity });
+  const script = (name, body) => {
     const path = join(root, name);
-    const json = JSON.stringify({ arch: process.arch, platform: process.platform, napi: "10", v8: "12.4.254.21-node.58", ...identity });
-    writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${json}'\n`, { mode: 0o755 });
+    writeFileSync(path, body, { mode: 0o755 });
     return path;
   };
 
-  it.runIf(host)("admits and measures a runtime within the policy", () => {
-    const path = stub("node-nix", { node: "22.23.5" });
-    const runtime = measureNixSourceRuntime(path, host);
-    expect(runtime).toEqual({ target: host, version: "22.23.5", v8: "12.4.254.21-node.58", napi: "10",
-      sha256: sha256(bytesOf(path)), size: bytesOf(path).length });
-    expect(Object.isFrozen(runtime)).toBe(true);
-    expect(isNixSourceRuntime(runtime)).toBe(true);
-    expect(expectedRuntimeIdentity(host, runtime)).toEqual({ version: "22.23.5", v8: "12.4.254.21-node.58",
-      sha256: runtime.sha256, size: runtime.size });
-    expect(expectedRuntimeIdentity(foreign, runtime)).toBeNull();
-    expect(measureNixSourceRuntime(stub("node-floor", { node: NIX_SOURCE_NODE_POLICY.minimum }), host).version)
-      .toBe(NIX_SOURCE_NODE_POLICY.minimum);
-    expect(measureNixSourceRuntime(stub("node-minor", { node: "22.24.0" }), host).version).toBe("22.24.0");
+  it.runIf(host)("admits probes within the policy", () => {
+    expect(admitNixSourceProbe(probe({}), host)).toEqual({ version: "22.23.5", v8: "12.4.254.21-node.58", napi: "10" });
+    expect(admitNixSourceProbe(probe({ node: NIX_SOURCE_NODE_POLICY.minimum }), host).version).toBe(NIX_SOURCE_NODE_POLICY.minimum);
+    expect(admitNixSourceProbe(probe({ node: "22.24.0" }), host).version).toBe("22.24.0");
   });
 
-  it.runIf(host)("refuses runtimes outside the policy", () => {
+  it.runIf(host)("refuses probes outside the policy", () => {
     const refused = [
       { node: "22.23.1" }, { node: "22.22.9" }, { node: "23.0.0" }, { node: "21.99.0" }, { node: "22.23" },
-      { node: "22.23.5-pre" }, { node: "22.23.5", napi: "9" }, { node: "22.23.5", v8: "x y" },
-      { node: "22.23.5", arch: process.arch === "arm64" ? "x64" : "arm64" },
-      { node: "22.23.5", platform: process.platform === "linux" ? "darwin" : "linux" },
+      { node: "22.23.5-pre" }, { napi: "9" }, { v8: "x y" }, { v8: 12 },
+      { arch: process.arch === "arm64" ? "x64" : "arm64" },
+      { platform: process.platform === "linux" ? "darwin" : "linux" },
     ];
-    for (const [index, identity] of refused.entries()) {
-      expect(() => measureNixSourceRuntime(stub(`node-${index}`, identity), host), JSON.stringify(identity))
-        .toThrow(/outside the nix-source policy/);
+    for (const identity of refused) {
+      expect(() => admitNixSourceProbe(probe(identity), host), JSON.stringify(identity)).toThrow(/outside the nix-source policy/);
     }
-    const failing = join(root, "node-fails");
-    writeFileSync(failing, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
-    expect(() => measureNixSourceRuntime(failing, host)).toThrow(/Failed to probe/);
+    expect(() => admitNixSourceProbe(null, host)).toThrow(/outside the nix-source policy/);
+    expect(() => admitNixSourceProbe(probe({}), "riscv64-unknown-linux-gnu")).toThrow(/No Node runtime target/);
+  });
+
+  it.runIf(policyNode)("measures a native runtime, through a link too", () => {
+    const runtime = measureNixSourceRuntime(policyNode, host);
+    const bytes = bytesOf(realpathSync(policyNode));
+    expect(runtime).toEqual({ target: host, version: runtime.version, v8: runtime.v8, napi: "10", sha256: sha256(bytes), size: bytes.length });
+    expect(admitNixSourceProbe(probe({ node: runtime.version, v8: runtime.v8 }), host).version).toBe(runtime.version);
+    expect(Object.isFrozen(runtime)).toBe(true);
+    expect(isNixSourceRuntime(runtime)).toBe(true);
+    expect(expectedRuntimeIdentity(host, runtime)).toEqual({ version: runtime.version, v8: runtime.v8, sha256: runtime.sha256, size: runtime.size });
+    expect(expectedRuntimeIdentity(foreign, runtime)).toBeNull();
     const link = join(root, "node-link");
-    const linked = stub("node-target", { node: "22.23.5" });
-    symlinkSync(linked, link);
-    expect(measureNixSourceRuntime(link, host).sha256).toBe(sha256(bytesOf(linked)));
+    symlinkSync(policyNode, link);
+    expect(measureNixSourceRuntime(link, host).sha256).toBe(runtime.sha256);
+  });
+
+  it.runIf(host)("refuses launcher scripts and executables that cannot be probed", () => {
+    const launcher = script("node-launcher", `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(probe({}))}'\n`);
+    expect(() => measureNixSourceRuntime(launcher, host)).toThrow(/not a native/);
+    const target = NODE_RELEASE_IDENTITY.targets[host];
+    const header = Buffer.alloc(64);
+    if (target.platform === "darwin") {
+      header.writeUInt32LE(0xfeedfacf, 0);
+      header.writeUInt32LE(0x0100000c, 4);
+    } else {
+      header.writeUInt32BE(0x7f454c46, 0);
+      header[4] = 2;
+      header.writeUInt16LE(target.arch === "arm64" ? 183 : 62, 18);
+    }
+    expect(() => measureNixSourceRuntime(script("node-broken", header), host)).toThrow(/Failed to probe/);
     expect(() => measureNixSourceRuntime(join(root, "node-missing"), host)).toThrow();
   });
 
   it("cannot measure a runtime for a target this host cannot run", () => {
-    expect(() => measureNixSourceRuntime(stub("node-cross", { node: "22.23.5" }), foreign)).toThrow(/cannot be measured/);
-    expect(() => measureNixSourceRuntime(stub("node-unknown", { node: "22.23.5" }), "riscv64-unknown-linux-gnu")).toThrow(/No Node runtime target/);
+    const launcher = script("node-cross", "#!/bin/sh\nexit 0\n");
+    expect(() => measureNixSourceRuntime(launcher, foreign)).toThrow(/cannot be measured/);
+    expect(() => measureNixSourceRuntime(launcher, "riscv64-unknown-linux-gnu")).toThrow(/No Node runtime target/);
   });
 
   it("keeps the official identity without a measured runtime and rejects forged ones", () => {
