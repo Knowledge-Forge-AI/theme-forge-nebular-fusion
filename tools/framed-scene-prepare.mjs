@@ -211,7 +211,7 @@ export async function prepareFramedScenePayload({ inputsRoot, destination, node,
     files, inventory: files, fileCount: files.length, bytes: files.reduce((total, file) => total + file.bytes, 0),
     sha256: hash(files.map(file => `${file.path}:${file.sha256}`).join("\n")),
   };
-  validateFramedSceneBinding(receipt, sourceIdentity);
+  validateFramedSceneBinding(receipt, sourceIdentity, nixRuntime);
   const output = resolve(destination);
   await requireDirectoryAncestry(dirname(output));
   try {
