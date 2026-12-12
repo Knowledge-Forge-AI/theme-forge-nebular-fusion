@@ -1,6 +1,7 @@
 # Production dense Scene build
 
-Status: draft for review, December 11, 2026. Nothing here is implemented yet.
+Status: draft, December 11, 2026. Both decisions are made; nothing is
+implemented yet.
 
 ## Context
 
@@ -60,8 +61,7 @@ files and no hand-assembled manifest. Concretely:
    manifest for each build from them and the source identity.
 4. **The build uses it by default.** `build-app.mjs`, `source-prepare-resources.mjs`,
    the native release-candidate workflow and the `nix-source` route all
-   build the dense application without extra flags. The stock route is kept
-   only if the decision below says so.
+   build the dense application without extra flags (see Decisions).
 5. **The host carries the float round-trip fix** (`float_roundtrip`, with its
    test).
 6. **Every target is covered.** The engineering runs built only
@@ -86,14 +86,17 @@ reruns qualification.
 Burst's own release has to settle the companion's version and publication;
 today it has the placeholder `0.0.0-tfsb47f`.
 
-## Decisions for the maintainer
+## Decisions
 
-1. **Dense replaces stock, or both ship?** Recommended: dense replaces stock
-   in release builds. It's a superset (16,000,000-byte SVG, contour actions),
-   and keeping both doubles the payload, binding and qualification surface.
-   Stock stays in the repository only until the first dense release passes.
-2. **Commit the built closure, or only pins?** Recommended: commit the built
-   closure as a tarball, as the stock route does. Builds then need no
+Decided by the maintainer on December 11, 2026:
+
+1. **Dense replaces stock.** Release builds ship only the dense worker. It's
+   a superset (16,000,000-byte SVG, contour actions), and keeping both would
+   double the payload, binding and qualification surface. The stock route
+   stays in the repository only until the first dense release passes, then
+   is removed.
+2. **The built closure is committed**, as the stock route commits
+   `scene-input.tgz`, alongside the pins it was built from. Builds need no
    registry access, which `nix-source` and offline rebuilds rely on.
 
 ## Out of scope here
