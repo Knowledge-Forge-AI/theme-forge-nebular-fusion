@@ -25,7 +25,7 @@ const renderer = [process.env.NEBULAR_TEST_RESVG_WASM, join(studioRoot, "src-tau
 const source = "a".repeat(64);
 const foreign = Object.keys(NODE_RELEASE_IDENTITY.targets).find((triple) => triple !== host);
 const files = [
-  "bin/scene-batch.js", "bin/scene-engine.mjs",
+  "bin/scene-batch.js", "bin/scene-engine.mjs", "bin/scene-webp-worker.mjs",
   "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
   RENDERER, "package.json", "scene-input.json",
 ].map((path, index) => ({ path, bytes: index + 1, sha256: path === RENDERER ? RENDERER_SHA256 : sha256(path) }));
@@ -65,6 +65,7 @@ describe("framed Scene runtime pin", () => {
     const contents = new Map([
       ["bin/scene-batch.js", Buffer.from("// adapter\n")],
       ["bin/scene-engine.mjs", Buffer.from("// engine\n")],
+      ["bin/scene-webp-worker.mjs", Buffer.from("// WebP helper\n")],
       ["node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json", Buffer.from("{}\n")],
       [RENDERER, readFileSync(renderer)],
       ["package.json", Buffer.from(SCENE_ROOT_PACKAGE_TEXT)],
