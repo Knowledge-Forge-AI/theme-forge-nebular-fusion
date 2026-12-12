@@ -19,6 +19,18 @@ use super::types::{
 };
 use crate::errors::StudioReasonCode;
 
+#[test]
+fn scene_presentation_roundtrips_opacity_without_drift() -> Result<(), serde_json::Error> {
+    let raw = r#"{"fillOpacity":0.18588552830038899,"opacity":0.18588552830038899}"#;
+    let expected = Some(0.185_885_528_300_388_99);
+    let presentation: Presentation = serde_json::from_str(raw)?;
+    let roundtripped: Presentation = serde_json::from_slice(&serde_json::to_vec(&presentation)?)?;
+    assert_eq!(presentation.fill_opacity, expected);
+    assert_eq!(presentation.opacity, expected);
+    assert_eq!(roundtripped, presentation);
+    Ok(())
+}
+
 fn sample_scene() -> VectorScene {
     VectorScene {
         schema: SCENE_SCHEMA.to_owned(),

@@ -1,7 +1,7 @@
 # Production dense Scene build
 
-Status: draft, December 11, 2026. Both decisions are made; nothing is
-implemented yet.
+Status: draft, December 11, 2026. Both decisions are made. Requirements 1, 2,
+3 and 5 are implemented (see Implementation); 4 and 6 are not.
 
 ## Context
 
@@ -98,6 +98,49 @@ Decided by the maintainer on December 11, 2026:
 2. **The built closure is committed**, as the stock route commits
    `scene-input.tgz`, alongside the pins it was built from. Builds need no
    registry access, which `nix-source` and offline rebuilds rely on.
+
+## Implementation
+
+Done on `claude/dense-scene-production`:
+
+- **Adapter source:** `tools/dense-scene/scene-engine.mjs` and
+  `tools/dense-scene/scene-batch.js`, byte-identical to the worker the
+  engineering runs used.
+- **Pins:** `tools/dense-scene/pins.json` names the six input archives by
+  file, size and SHA-256 (plus npm integrity for the four published ones),
+  and lists the 28 Burst files the worker loads.
+  - `core` is `npm pack` of public Burst `main` `46abde1`
+    (`903ec2bd…`, 754,781 bytes). The CI archive the engineering runs used
+    (`b5803b65…`) is no longer available; both contain the same 28 files byte
+    for byte.
+  - `raster` is the Burst CI companion `0ae938ea…`. The companion already in
+    `authenticated-inputs/raster-tarball/` has the same placeholder version
+    (`0.0.0-tfsb47f`) but different bytes (`860a3162…`), so the version string
+    alone doesn't identify a companion.
+- **Builder:** `node tools/dense-scene-build.mjs <archives> <closure.tgz>
+  <closure.json> <work>` checks every archive against its pin, assembles the
+  98-file closure and writes it as a deterministic tarball with a receipt.
+  Two runs give the same bytes, and the 98 files match the engineering
+  worker exactly.
+- **Committed closure:** `tools/dense-scene/closure.tgz` (1.3 MB) and its
+  receipt `closure.json`. The receipt must agree with the pins and with the
+  adapter sources, so editing the adapter without rebuilding fails.
+- **Per-build input:** `node tools/dense-scene-input.mjs <source identity>
+  <target> <work>` unpacks the closure, checks it against the receipt,
+  writes the `tfsb.nebular-framed-scene-input-v1` manifest, checks it with
+  `readFramedSceneManifest`, and prints the `framedScene` build input.
+- **Float round trip:** `serde_json` with `float_roundtrip`, and the opacity
+  test in `src-tauri/src/scene/tests.rs`.
+- **Tests:** `test/dense-scene-closure.test.mjs` covers the closure, the
+  per-build input for all three targets, payload preparation with a
+  measured Node, and the adapter's framed protocol against the real Burst
+  code. Set `NEBULAR_DENSE_ARCHIVES` to a directory of the pinned archives
+  to also check that the builder reproduces the committed closure.
+
+Not done yet: requirement 4 (the dense input in `build-app.mjs`,
+`source-prepare-resources.mjs`, the native release-candidate workflow and
+`nix-source`, replacing the stock route) and requirement 6 (building every
+release target).
 
 ## Out of scope here
 
