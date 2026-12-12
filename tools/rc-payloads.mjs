@@ -40,7 +40,7 @@ const STUDIO_ROOT = resolve(__dirname, "..");
 export const EXPECTED_BURST_NAME = "@knowledge-forge-ai/theme-forge-stellar-burst";
 export const EXPECTED_BURST_VERSION = "0.7.0";
 export const EXPECTED_BURST_SHA256 =
-  "c4b609a0b4705b17483577d5bde5deea518a83af08ce4d93c4662fa7cacc7d88";
+  "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f";
 
 export const EXPECTED_LOOM_NAME = "@knowledge-forge-ai/theme-forge-stellar-loom";
 export const EXPECTED_LOOM_VERSION = "0.5.0";

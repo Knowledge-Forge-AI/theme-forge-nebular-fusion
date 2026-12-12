@@ -6,6 +6,7 @@ import { TauriThemeLabBridge } from "./features/theme-lab/theme-lab-bridge";
 import { TauriAppearanceSettingsBridge } from "./features/appearance/appearance-settings-bridge";
 import { createAppearanceStartupSession } from "./features/appearance/appearance-bootstrap";
 import { bundledAppearanceCatalog } from "./features/appearance/bundled-appearance-catalog";
+import { FixtureIllustrationBridge, TauriIllustrationBridge } from "./features/illustration/illustration-bridge";
 import "./styles/studio.css";
 
 async function mountStudio() {
@@ -18,6 +19,9 @@ const hostBridge = explicitFixtureMode
 const themeLabBridge = explicitFixtureMode
   ? new (await import("./features/theme-lab/test/mock-bridge")).MockThemeLabBridge()
   : new TauriThemeLabBridge();
+const illustrationBridge = explicitFixtureMode
+  ? new FixtureIllustrationBridge()
+  : new TauriIllustrationBridge();
 
 if (rootElement === null) {
   throw new Error("Studio root element is unavailable");
@@ -36,7 +40,7 @@ appearanceController.attach(document, startupMedia?.matches ? "dark" : "light");
 const reactRoot = createRoot(rootElement);
 reactRoot.render(
   <StrictMode>
-    <App hostBridge={hostBridge} themeLabBridge={themeLabBridge} appearanceController={appearanceController}
+    <App hostBridge={hostBridge} themeLabBridge={themeLabBridge} illustrationBridge={illustrationBridge} appearanceController={appearanceController}
       {...(appearancePersistence ? { appearancePersistence } : {})}
       {...(startup ? { appearanceStartupStatus: startup.status } : {})} />
   </StrictMode>,
@@ -61,6 +65,8 @@ const disposeStudio = () => {
 
   let startupClosed = false;
   if (unmountCompleted) {
+    // This bridge is owned by startup, not React's replayable effect lifetime.
+    illustrationBridge.close();
     try {
       startupClosed = startupSession.dispose().ok;
     } catch {

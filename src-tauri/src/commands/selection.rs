@@ -150,6 +150,20 @@ fn select_and_open<T>(
         .transpose()
 }
 
+fn illustration_picker_request() -> PickerRequest {
+    PickerRequest {
+        directory: true,
+        extensions: &[],
+        title: "Choose a saved illustration carrier",
+    }
+}
+
+pub(crate) fn select_illustration_directory(app: &AppHandle) -> StudioResult<Option<String>> {
+    with_picker(app, |picker| {
+        selected_text(picker, illustration_picker_request())
+    })
+}
+
 #[tauri::command(async)]
 pub(crate) fn studio_select_project(
     mode: ProjectOpenMode,

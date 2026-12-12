@@ -49,6 +49,9 @@ const requiredFiles = [
   ["protocol/tfsb-studio-v1/inventory-1.2.json", "inventory-12"],
   ["protocol/tfsb-studio-v1/requests-1.2.schema.json", "requests-12"],
   ["protocol/tfsb-studio-v1/results-1.2.schema.json", "results-12"],
+  ["protocol/tfsb-studio-v1/inventory-1.3.json", "inventory-13"],
+  ["protocol/tfsb-studio-v1/requests-1.3.schema.json", "requests-13"],
+  ["protocol/tfsb-studio-v1/results-1.3.schema.json", "results-13"],
 ];
 
 async function writeClosedManifest(payload, manifest, { preserveActualInput = false } = {}) {
@@ -90,6 +93,7 @@ async function fixture(label = "case") {
       "1.0": { inventorySha256: byPath.get("protocol/tfsb-studio-v1/inventory.json").sha256, requestsSha256: byPath.get("protocol/tfsb-studio-v1/requests.schema.json").sha256, resultsSha256: byPath.get("protocol/tfsb-studio-v1/results.schema.json").sha256 },
       "1.1": { inventorySha256: byPath.get("protocol/tfsb-studio-v1/inventory-1.1.json").sha256, requestsSha256: byPath.get("protocol/tfsb-studio-v1/requests-1.1.schema.json").sha256, resultsSha256: byPath.get("protocol/tfsb-studio-v1/results-1.1.schema.json").sha256 },
       "1.2": { inventorySha256: byPath.get("protocol/tfsb-studio-v1/inventory-1.2.json").sha256, requestsSha256: byPath.get("protocol/tfsb-studio-v1/requests-1.2.schema.json").sha256, resultsSha256: byPath.get("protocol/tfsb-studio-v1/results-1.2.schema.json").sha256 },
+      "1.3": { inventorySha256: byPath.get("protocol/tfsb-studio-v1/inventory-1.3.json").sha256, requestsSha256: byPath.get("protocol/tfsb-studio-v1/requests-1.3.schema.json").sha256, resultsSha256: byPath.get("protocol/tfsb-studio-v1/results-1.3.schema.json").sha256 },
     },
     raster: { name: "fixture", packageJsonSha256: byPath.get("node_modules/@knowledge-forge-ai/tfsb-raster-resvg/package.json").sha256, version: "0.0.0" },
     resvg: { name: "fixture", version: "0.0.0", wasmSha256: byPath.get("node_modules/@resvg/resvg-wasm/index_bg.wasm").sha256, wasmSize: 4 },
@@ -559,7 +563,7 @@ test("production AMD64 identity accepts ADDON1 and rejects stale or altered pins
   manifest.core.version = "0.5.0";
   manifest.raster = { name: "@knowledge-forge-ai/tfsb-raster-resvg", version: "0.0.0-tfsb47f", packageJsonSha256: "14b741e56d9823f82318e8a9d062a02884258eccfae6266138be2a6aaf9acd12" };
   manifest.resvg = { name: "@resvg/resvg-wasm", version: "2.6.2", wasmSha256: "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70", wasmSize: 2_478_606 };
-  for (const version of ["1.0", "1.1", "1.2"]) {
+  for (const version of ["1.0", "1.1", "1.2", "1.3"]) {
     const suffix = version === "1.0" ? "" : `-${version}`;
     for (const [key, file] of [["inventorySha256", `inventory${suffix}.json`], ["requestsSha256", `requests${suffix}.schema.json`], ["resultsSha256", `results${suffix}.schema.json`]]) {
       manifest.protocol[version][key] = sha256(await readFile(resolve(repo, "protocol/tfsb-studio-v1", file)));

@@ -4,6 +4,7 @@ pub(crate) mod brand_types;
 pub(crate) mod coordinator;
 pub(crate) mod error_registry;
 pub(crate) mod framing;
+pub(crate) mod illustration_protocol;
 pub(crate) mod json_decoder;
 pub(crate) mod plan_protocol;
 pub(crate) mod plan_transport;

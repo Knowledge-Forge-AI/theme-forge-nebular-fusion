@@ -25,8 +25,10 @@ import { AppearanceControls } from "../features/appearance/AppearanceControls";
 import type { AppearancePreferencePersistence } from "../features/appearance/appearance-persistence";
 import type { AppearancePreferenceStartupStatus } from "../features/appearance/appearance-settings-bridge";
 import "../features/appearance/generated/nebular.css";
+import { IllustrationPanel } from "../features/illustration/IllustrationPanel";
+import type { IllustrationBridge } from "../features/illustration/illustration-bridge";
 
-export type Destination = "brand-system" | "vector-graphics" | "starlight-theme" | "application-theme";
+export type Destination = "brand-system" | "vector-graphics" | "starlight-theme" | "application-theme" | "illustration";
 
 
 export function App({
@@ -40,6 +42,7 @@ export function App({
   appearanceController,
   appearancePersistence,
   appearanceStartupStatus,
+  illustrationBridge,
 }: {
   readonly hostBridge: StudioHostBridge;
   readonly brandReadClient?: StudioBrandReadClient;
@@ -51,6 +54,7 @@ export function App({
   readonly appearanceController?: AppearanceController;
   readonly appearancePersistence?: AppearancePreferencePersistence;
   readonly appearanceStartupStatus?: AppearancePreferenceStartupStatus;
+  readonly illustrationBridge?: IllustrationBridge;
 }) {
   const [ownedAppearance] = useState(() => createAppearanceController(bundledAppearanceCatalog));
   const appearance = appearanceController ?? ownedAppearance;
@@ -60,6 +64,10 @@ export function App({
   );
   const [status, setStatus] = useState<StudioHostStatus>();
   const [event, setEvent] = useState<StudioHostStateEvent>();
+  const illustrationReady = illustrationBridge?.source === "rust-tauri"
+    && status?.state === "ready" && (!event || event.state === "ready")
+    && status.selectedProtocolVersion === "1.3"
+    && status.capabilities?.illustration?.state === "read-only";
   const [proposalDraft, setProposalDraft] = useState<Proposal>();
   const [hostError, setHostError] = useState<string>();
   const [selectionStatus, setSelectionStatus] = useState("No project or source selected.");
@@ -184,6 +192,17 @@ export function App({
           >
             Application Theme
           </button>
+          {illustrationBridge?.source === "rust-tauri" ? (
+            <button
+              type="button"
+              disabled={!illustrationReady}
+              className={activeDestination === "illustration" ? "destination-tab active" : "destination-tab"}
+              onClick={() => selectDestination("illustration")}
+              aria-pressed={activeDestination === "illustration"}
+            >
+              Illustration
+            </button>
+          ) : null}
         </nav>
       </header>
       <main id="main-content">
@@ -236,8 +255,23 @@ export function App({
             />
           </div>
         ) : null}
+        {visitedDestinations.has("illustration") && illustrationBridge ? (
+          <div
+            className="work-area work-area-illustration"
+            data-destination="illustration"
+            hidden={activeDestination !== "illustration"}
+            inert={activeDestination !== "illustration" ? true : undefined}
+          >
+            {!illustrationReady ? <p role="status">The sidecar must be ready to preview saved illustrations.</p> : null}
+            <IllustrationPanel
+              key={event?.sequence ?? 0}
+              bridge={illustrationBridge}
+              hostStatus={status ? { ...status, state: event?.state ?? status.state } : status}
+            />
+          </div>
+        ) : null}
       </main>
-      <footer>Nebular Fusion {applicationVersion} · Studio protocol 1.2 live reads and typed plans · explicit human confirmation · no embedded model</footer>
+      <footer>Nebular Fusion {applicationVersion} · Studio protocol {status?.selectedProtocolVersion ?? "1.2"} live reads and typed plans · explicit human confirmation · no embedded model</footer>
     </div>
   );
 }
