@@ -8,7 +8,7 @@ contract; they do not replace that scope. The terminal closeout dispositions the
 
 ## Fixed native authority plan
 
-Retain the existing 23 commands; add only these 18 commands (41 total).
+The table covers the 19 scene workbench commands.
 Every command accepts a closed, path-free request under `request` and returns a
 closed typed response. `Expected` binds sessionId, revision, draftInputDigest,
 sourceId, tokenSnapshotId and engine identity. Native state owns all paths,
@@ -23,7 +23,8 @@ Native scene smoke, scene state/runner tests and bidirectional command-set equal
 | studio_scene_dispose | SceneDisposeRequest → SceneDisposeResponse | application lifetime (bridge exposed; no production UI caller) | cancel/reap | teardown | session tombstone; invalidate all handles |
 | studio_scene_open | SceneOpenRequest → SceneSelectionResponse | selected JSON resource + scene session | canonicalize + compile | engine | Expected + replacement intent; selected canonical draft |
 | studio_scene_import_svg | SceneImportSvgRequest → SceneImportResponse | selected SVG resource + scene session | sceneImportSvg + canonicalize + compile | engine | Expected + replacement intent; supported-only unsaved adoption |
-| studio_scene_edit | SceneEditRequest → SceneDraftResponse | scene typed operations | none | edit | Expected; increment revision and invalidate evidence |
+| studio_scene_edit | SceneEditRequest → SceneDraftResponse | scene typed operations | split_path for contour partitions | edit | Expected; increment revision and invalidate evidence |
+| studio_scene_suggest_path_splits | SceneSuggestPathRequest → ScenePathSuggestions | owned scene snapshot and local path ID | suggest_path_splits | 8 KiB reply | Expected before and after; idle worker only; no draft mutation |
 | studio_scene_compile | SceneCompileRequest → SceneCompileResponse | owned scene + serialized runner | canonicalize + compile | engine | Expected; current evidence only |
 | studio_scene_save_plan | SceneSavePlanRequest → ScenePlanResponse | selected absent JSON destination | none | publication | Expected + destination identity; retained canonical bytes |
 | studio_scene_save_apply | SceneApplyRequest → ScenePublicationResponse | retained one-shot save plan | none | publication | Expected + plan + destination; publish and rebind source |
@@ -36,6 +37,41 @@ Native scene smoke, scene state/runner tests and bidirectional command-set equal
 | studio_scene_review_create | SceneReviewRequest → ScenePacketResponse | retained brief/candidate + typed review | none | packet | Expected + packet linkage; retain sender claims separately |
 | studio_scene_candidate_verify | SceneVerifyRequest → SceneVerificationResponse | retained candidate + fixed runner | canonicalize + compile | engine | Expected + packet identities; local evidence handle |
 | studio_scene_candidate_adopt | SceneAdoptRequest → SceneDraftResponse | current local verification | none | packet | Expected + verification; increment revision, unsaved, clear source |
+
+## Contour partitions
+
+The workbench can split a path into two paths along a vertical or horizontal
+gap between contours. The new path retains the original paint. Recompile and
+export using the workbench commands.
+
+Choose **Find cut suggestions** to list up to 16 of the widest gaps for the
+active direction. The worker computes both directions. Each direction's
+`available` count includes gaps that fit the existing path limits before
+the 16-item display cap. Each suggestion shows the lower midpoint of its
+inclusive integer range and the contour counts on each side.
+The worker emits one compact JSON reply on stdout, with candidates on success
+or one fixed diagnostic on error. The Rust host validates the reply before
+returning typed data to the Inspector.
+
+**Use cut** fills the coordinate.
+Enter a new path ID and choose **Split path** to commit the edit. Switching
+scenes, paths or revisions discards suggestions and any coordinate filled
+from them. Manual coordinate entry remains available.
+
+## Child groups
+
+The workbench can append or remove a named child group directly beneath a
+named top-level group. Select the parent layer in the Shape Inspector, then
+paste a group object into **Child group JSON** or choose an existing child
+group to remove. These operations retain the parent's opacity, transform and
+layer position. The workbench binds the request to the active scene revision
+and keeps the draft when the host refuses it.
+
+`appendChildGroup` carries `parentGroupId` and `group`.
+`removeChildGroup` carries `parentGroupId` and `groupId`.
+Removal refuses to leave an empty parent. Successful edits invalidate
+the prior compile and export evidence through the existing scene lifecycle.
+Recompile the scene before saving or exporting a derivative.
 
 ## Ceilings and semantics
 

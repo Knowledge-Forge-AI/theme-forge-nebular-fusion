@@ -7,7 +7,7 @@ use crate::scene::protocol_dto::{
     SceneDisposeResponse, SceneDraftResponse, SceneEditRequest, SceneExportPlanRequest,
     SceneImportResponse, SceneImportSvgRequest, SceneNewRequest, SceneOpenRequest,
     ScenePlanResponse, ScenePublicationResponse, SceneSavePlanRequest, SceneSelectionResponse,
-    SceneStatusRequest, SceneStatusResponse, SceneTokenBindRequest,
+    SceneStatusRequest, SceneStatusResponse, SceneSuggestPathRequest, SceneTokenBindRequest,
 };
 use crate::state::scene::SceneState;
 
@@ -134,6 +134,15 @@ pub(crate) fn studio_scene_edit(
 ) -> StudioResult<SceneDraftResponse> {
     crate::scene::protocol_dto::validate_request_size(&request, 1024 * 1024)?;
     state.edit(request)
+}
+
+#[tauri::command(async)]
+pub(crate) fn studio_scene_suggest_path_splits(
+    request: SceneSuggestPathRequest,
+    state: tauri::State<'_, SceneState>,
+) -> StudioResult<crate::scene::suggestions::ScenePathSuggestions> {
+    crate::scene::protocol_dto::validate_request_size(&request, 64 * 1024)?;
+    state.suggest_path_splits(&request.expected, &request.path_id)
 }
 
 #[tauri::command(async)]

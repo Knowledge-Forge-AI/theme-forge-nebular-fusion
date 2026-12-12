@@ -398,6 +398,21 @@ impl SceneState {
         Ok(session.draft_response())
     }
 
+    pub fn suggest_path_splits(
+        &self,
+        expected: &SceneExpected,
+        path_id: &str,
+    ) -> StudioResult<crate::scene::suggestions::ScenePathSuggestions> {
+        let scene = {
+            let session = self.lock()?;
+            session.check_expected(expected)?;
+            session.current_scene.clone()
+        };
+        let suggestions = self.shared.runner.suggest_path_splits(&scene, path_id)?;
+        self.lock()?.check_expected(expected)?;
+        Ok(suggestions)
+    }
+
     pub fn compile(&self, request: SceneCompileRequest) -> StudioResult<SceneCompileResponse> {
         let (scene, session_id, revision, draft_input_digest, compact_paths) = {
             let session = self.lock()?;

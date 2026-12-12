@@ -30,6 +30,7 @@ pub(crate) static STUDIO_COMMAND_NAMES: &[&str] = &[
     "studio_scene_open",
     "studio_scene_import_svg",
     "studio_scene_edit",
+    "studio_scene_suggest_path_splits",
     "studio_scene_compile",
     "studio_scene_save_plan",
     "studio_scene_save_apply",
