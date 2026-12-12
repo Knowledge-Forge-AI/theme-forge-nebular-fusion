@@ -1,0 +1,546 @@
+{
+  "schema": "nebular-dense-scene-closure-v1",
+  "archive": {
+    "bytes": 1396855,
+    "sha256": "ab4382b5d690b1664f271453f8484c25661497c8f0aa5cb4ae095d8adbc82ebf"
+  },
+  "coreArchiveSha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe",
+  "inputs": [
+    {
+      "key": "core",
+      "package": "@knowledge-forge-ai/theme-forge-stellar-burst",
+      "version": "0.7.0",
+      "bytes": 754781,
+      "sha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe"
+    },
+    {
+      "key": "raster",
+      "package": "@knowledge-forge-ai/tfsb-raster-resvg",
+      "version": "0.0.0-tfsb47f",
+      "bytes": 20809,
+      "sha256": "0ae938ea7e97827898018130919dd7ad1c2717b2b04e09aa3b499adec2f3a2df"
+    },
+    {
+      "key": "resvg",
+      "package": "@resvg/resvg-wasm",
+      "version": "2.6.2",
+      "bytes": 967004,
+      "sha256": "ff51acbb5ee0074601b75c3bea9226a18d346752af787f6d2d3adcdd98493d71"
+    },
+    {
+      "key": "xmldom",
+      "package": "@xmldom/xmldom",
+      "version": "0.9.12",
+      "bytes": 109708,
+      "sha256": "08245e18c248b957b4c6e07f8549ad5f55ae11b7a8abd4c1113a0fd61ddc67ee"
+    },
+    {
+      "key": "fflate",
+      "package": "fflate",
+      "version": "0.8.3",
+      "bytes": 173034,
+      "sha256": "38c2cd824402407b43153c782274aec2ea83ea688e4aa0b743c5f2c305857d92"
+    },
+    {
+      "key": "toml",
+      "package": "smol-toml",
+      "version": "1.9.1",
+      "bytes": 31492,
+      "sha256": "4ac8392f1918c22a4366be19047cf53aa42646077d4c711b2ef73263beefb172"
+    }
+  ],
+  "fileCount": 98,
+  "bytes": 4457987,
+  "files": [
+    {
+      "path": "bin/scene-batch.js",
+      "bytes": 4610,
+      "sha256": "7633243117bac3448e15e78e45cd0eeb24a1347656f1e24f454b8ae69d2309f7"
+    },
+    {
+      "path": "bin/scene-engine.mjs",
+      "bytes": 10378,
+      "sha256": "58d87be68c9fdea171deaca418112e72f1fa9330c76372f3bfec046d16cb8bba"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/COMMERCIAL-LICENSE.md",
+      "bytes": 942,
+      "sha256": "63ddf934056e5e21f70b5fca6824679bff8c759e14c59b9b1704412d5ccc1747"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/LICENSE",
+      "bytes": 34460,
+      "sha256": "62eef07fc3ad238dd889ff98cf9ed87b3ef0f421579b6945f87ec37c608afb62"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/MPL-2.0.txt",
+      "bytes": 16724,
+      "sha256": "4b89d4518bd135ab4ee154a7bce722246b57a98c3d7efc1a09409898160c2bd1"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/NOTICE",
+      "bytes": 611,
+      "sha256": "4a65d0820387e60ff6cd04282d335104a3deb2f32f7c56f3e34fc6576a3089ba"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/THIRD_PARTY_NOTICES.md",
+      "bytes": 883,
+      "sha256": "27270f218c669a2dc276685c23304e81be6740c3eb48a1b4d7080e8c6587d779"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/index.d.ts",
+      "bytes": 1150,
+      "sha256": "18907fdd6b3f6050eb1284afcc8c9e9d044648e93592bc3bd0c4de720687486c"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/index.js",
+      "bytes": 6767,
+      "sha256": "6aceb0b272794943e0b5d916451fbcaa26bb8874a3ecd9d20070d8108c6a5272"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/package.json",
+      "bytes": 731,
+      "sha256": "14b741e56d9823f82318e8a9d062a02884258eccfae6266138be2a6aaf9acd12"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/COMMERCIAL-LICENSE.md",
+      "bytes": 942,
+      "sha256": "63ddf934056e5e21f70b5fca6824679bff8c759e14c59b9b1704412d5ccc1747"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/LICENSE",
+      "bytes": 34460,
+      "sha256": "62eef07fc3ad238dd889ff98cf9ed87b3ef0f421579b6945f87ec37c608afb62"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/NOTICE",
+      "bytes": 812,
+      "sha256": "743d1eeec44d7ec520366ba4764e1a5f2ed3a3df1ceabaf712ac49e2b3acb36c"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/brand/raster-capability.js",
+      "bytes": 14932,
+      "sha256": "c9790d380b69213385058f9f52a6e633d6d8e67df38bafe875c0d8a322e4de6b"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/diagnostics.js",
+      "bytes": 1146,
+      "sha256": "0807d8d20810f4dc97e12d2f0adfe3022a6e6869fbfb35fd052bfef3d38078ca"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/digests.js",
+      "bytes": 1375,
+      "sha256": "66f632dd1a092c7b9d424adda85a909069860a52dd79130ac5c800e20baff528"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/path-number.js",
+      "bytes": 818,
+      "sha256": "e870aed0a6485602bfbae3958a9709d78ce74888a24ff9c2e9fd2ff2cb94e67a"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/primitives.js",
+      "bytes": 14704,
+      "sha256": "6e3709b057e6bf53d97307984d788644c0d062a456c1b9dbe6aecb4f9c86610e"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/canonical.js",
+      "bytes": 2802,
+      "sha256": "dfee79ef254cbcc99cc84e6e4dc1d90c01ed5d5b43b087ef51809ffae30af9b1"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/compile.js",
+      "bytes": 15733,
+      "sha256": "0c027cea03d0b860e21b85e373cc0e55cf24bd57930a2d2d7f3cfd9965cc3d8f"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/constants.js",
+      "bytes": 3695,
+      "sha256": "bae07f16606b6f7a2023732c1c4d828d06f14d3f39ab7bfcfffe5243763abee6"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/emit.js",
+      "bytes": 14461,
+      "sha256": "e37eeb160e961a1804d54dd8b5f5e8ca1282c5600aba36ed0a222f69adbd0a6c"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/geometry.js",
+      "bytes": 14497,
+      "sha256": "ccc86fd18106c6639bf3abc34d5681c35260bb64983d3187467561876ce8a218"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/glyphs/catalog.js",
+      "bytes": 6466,
+      "sha256": "cbb47ee1629e73139fcb9dc5b5af5c4947c763a0bf52320d352feb8b28b9d2b7"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/glyphs/labels.js",
+      "bytes": 6053,
+      "sha256": "7ed3f88a1616e23c45d2e5293b91857e9f2c32aa4dfd3aa7714bba15bf690c0f"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/guard.js",
+      "bytes": 3678,
+      "sha256": "6526f60487c66ff043b5ea5c7dad61fa437138542bd4a8b8e9801c547e543c71"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/import-svg-guard.js",
+      "bytes": 15163,
+      "sha256": "90878fc49193305715d55e429042833599705daa3d23658446907e3dc8b0b811"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/import-svg.js",
+      "bytes": 73896,
+      "sha256": "16638d8d8f153ae23641c7a339ae7ed13cca2d1e2fe53772be8f5db33ce6494a"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/index.js",
+      "bytes": 695,
+      "sha256": "af96848cb07b8bd0927d15f6131ec63d80c8aab080ace9f9bb2d7071bbc7fdd2"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/layout.js",
+      "bytes": 18684,
+      "sha256": "395fdbe3ce06f341bdb5aade341725e6abdf8857e91d5c62baeb475daa207bf0"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/path-canonical.js",
+      "bytes": 22571,
+      "sha256": "a08ceb8a790408df8f4c8363e889dbbf094615d7407836d7619993c79814eef1"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/trace-raster.js",
+      "bytes": 52597,
+      "sha256": "afac77d95154871e65693a691e6d953bca0da8d3fcf7b332919e1561069ffdc7"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/transforms.js",
+      "bytes": 11231,
+      "sha256": "78085867466af0aba892a7c2d0af6496cb61352d15e796d23677407b1f7722fd"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/scene/validate.js",
+      "bytes": 92597,
+      "sha256": "c45af233e1b5bf8a1338cbe384762386212168a264876529458ea1dfcda6a64c"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/schema2-toml.js",
+      "bytes": 34384,
+      "sha256": "08e735b3fa6c7034ed843fd2bb2f381acbcd2c9a7792ca107cb6cd8437e666c6"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/schema2-validation.js",
+      "bytes": 4978,
+      "sha256": "d258ec8aeb6a47d70ac037201511f07ca05b6bcac3f0a8945a5619d3e2542243"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/service-protocol/canonical-json.js",
+      "bytes": 4899,
+      "sha256": "8f12641b32734a36036f5dd27538659a93f53122797200ce2ff928b447eee881"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/toml-writer.js",
+      "bytes": 8597,
+      "sha256": "32773468d5655c38467f3f81fab81602c3f0be2200a56967f62942584072c7fa"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
+      "bytes": 200,
+      "sha256": "38235c7ca68c0cb0f1e8dec0226504b180ebf256ae869ca74b7992cfdb67762a"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/README.md",
+      "bytes": 936,
+      "sha256": "d10de0be25ba578e49979d5a02eb91c60e950a9e00df5669421dc1ad48265878"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/index.d.ts",
+      "bytes": 2496,
+      "sha256": "bc8ed21a5bde7f8ab289969c11fbd6dd4d708f4ff36dd9c374aee3cc1b6b63c8"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/index.js",
+      "bytes": 18024,
+      "sha256": "0c1cd17c478a10ad891b147808c4f27b1023216f7726c49528c22c310c83ee6c"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/index.min.js",
+      "bytes": 8587,
+      "sha256": "590115ae25dead0d688da192f2d31586cdf1f8c70fe294919419c168e03e5c42"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/index.mjs",
+      "bytes": 17048,
+      "sha256": "10170d02d816f02ec76f9bc095b01d9becf536e7b1e12e5aa616652c84b237a1"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/index_bg.wasm",
+      "bytes": 2478606,
+      "sha256": "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70"
+    },
+    {
+      "path": "node_modules/@resvg/resvg-wasm/package.json",
+      "bytes": 903,
+      "sha256": "4a9efcb54b2670726ccf9b91086413676c3de0fae607cce3b8a5a0d25abaff48"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/CHANGELOG.md",
+      "bytes": 69194,
+      "sha256": "5138fc1f8c15712ed7ede448a53f06fad0c15f1f94b57b4cb74ccfe694329c5a"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/LICENSE",
+      "bytes": 1298,
+      "sha256": "4da724fc305d81606b245b324d4d2586916b9d248b23d82183df753ace0fdf71"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/SECURITY.md",
+      "bytes": 3980,
+      "sha256": "a17b482b11a4f3ff0aa20bad116c49472c5ba9417223adf915eb739d194aceea"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/index.d.ts",
+      "bytes": 73605,
+      "sha256": "342163401aa45f329d6b07a70d878ec9d1dfbf1630ee389ac242309178833baf"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/.eslintrc.yml",
+      "bytes": 63,
+      "sha256": "8962d52a0bb86f17e764dfaf160d265eaa969ed3d67da747b59c1df6eb4833c2"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/conventions.js",
+      "bytes": 13399,
+      "sha256": "da57fbe2b07f5a4aaee9217b49778936c11a1108da1761b2f24f356a900ff124"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/dom-parser.js",
+      "bytes": 20276,
+      "sha256": "4188e24b953e2c70b66150306c66547495ad968d040e31dd65f22a7b3485da28"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/dom.js",
+      "bytes": 133234,
+      "sha256": "bea9ba89adfec227e9e572ee934a48223a170c5cf96b7087d7e3d3023ac47be3"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/entities.js",
+      "bytes": 44533,
+      "sha256": "ef333b680379392e8ee120e1cc77e0a8ff99a135e3b365b048f69c0df5f571f9"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/errors.js",
+      "bytes": 6817,
+      "sha256": "3e97f9c4f0a189346e2621b29c7c5a3899cd7375d1d15cbfbddd044fb781cb9f"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/grammar.js",
+      "bytes": 23776,
+      "sha256": "144f27b46adfb4a139adeb7483820def568b3940a6893194c03f5a71a94babc0"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/index.js",
+      "bytes": 1595,
+      "sha256": "418c42598a45290498f4350b6b6f531ceeb25e8d4d9a107db2448a1c0b5b784e"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/lib/sax.js",
+      "bytes": 32465,
+      "sha256": "324e8a0c7b475c645efcd1736b634733e133150849bff741fa0e2215e7017d02"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/package.json",
+      "bytes": 2253,
+      "sha256": "b61c2dd342e0e1abb800302ec62c0b06ae7a07cd9b907c88428ff80100f64c6a"
+    },
+    {
+      "path": "node_modules/@xmldom/xmldom/readme.md",
+      "bytes": 13763,
+      "sha256": "5ee9af83f442f300bf14d6ba8a79a6708f4f721a68ce79ce6fb701bc9ccd2de7"
+    },
+    {
+      "path": "node_modules/fflate/CHANGELOG.md",
+      "bytes": 4560,
+      "sha256": "adea1c1555f1496882896a5de3edbd53eb9a2e952555fd392e4a5dd2215ba7df"
+    },
+    {
+      "path": "node_modules/fflate/LICENSE",
+      "bytes": 1069,
+      "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+    },
+    {
+      "path": "node_modules/fflate/README.md",
+      "bytes": 27362,
+      "sha256": "021950f8aa043d57876d65917abb546c29de4007e8f873cac142c5394d4e17bc"
+    },
+    {
+      "path": "node_modules/fflate/esm/browser.d.ts",
+      "bytes": 53488,
+      "sha256": "985db2599e33d85a70a6da5f2b7b6f1b0bf9b9119781b684573a1a9b463e0cc4"
+    },
+    {
+      "path": "node_modules/fflate/esm/browser.js",
+      "bytes": 90922,
+      "sha256": "b7ca4450b19559a1d50eb381adcee94b82449674be4cd17789d9beba7e6122a1"
+    },
+    {
+      "path": "node_modules/fflate/esm/index.d.mts",
+      "bytes": 53488,
+      "sha256": "985db2599e33d85a70a6da5f2b7b6f1b0bf9b9119781b684573a1a9b463e0cc4"
+    },
+    {
+      "path": "node_modules/fflate/esm/index.mjs",
+      "bytes": 91765,
+      "sha256": "8d75534a30a0580608e1271c13d70943ed4cd3589fddff7b1197748036a5116e"
+    },
+    {
+      "path": "node_modules/fflate/lib/browser.cjs",
+      "bytes": 91611,
+      "sha256": "cbe7f75f83e0ca95ec7f3854fcdc8f854f488485d0ecf03c3a0a7ff29765c690"
+    },
+    {
+      "path": "node_modules/fflate/lib/browser.d.cts",
+      "bytes": 53488,
+      "sha256": "985db2599e33d85a70a6da5f2b7b6f1b0bf9b9119781b684573a1a9b463e0cc4"
+    },
+    {
+      "path": "node_modules/fflate/lib/index.cjs",
+      "bytes": 91005,
+      "sha256": "36967d6a4576f414f5a3611cfc866fa4245c05582048332ac139a174c63d56e0"
+    },
+    {
+      "path": "node_modules/fflate/lib/index.d.ts",
+      "bytes": 53488,
+      "sha256": "985db2599e33d85a70a6da5f2b7b6f1b0bf9b9119781b684573a1a9b463e0cc4"
+    },
+    {
+      "path": "node_modules/fflate/lib/node-worker.cjs",
+      "bytes": 1405,
+      "sha256": "69fe824fc1ecdcbd3f4ea0c8718b57bd91c84e202944034a2f0a5cb71be850f7"
+    },
+    {
+      "path": "node_modules/fflate/lib/node.cjs",
+      "bytes": 92380,
+      "sha256": "befa44cd80a1da830179db9e57930050a2e460ca3df13f0b05f83f52b1491818"
+    },
+    {
+      "path": "node_modules/fflate/lib/node.d.cts",
+      "bytes": 53488,
+      "sha256": "985db2599e33d85a70a6da5f2b7b6f1b0bf9b9119781b684573a1a9b463e0cc4"
+    },
+    {
+      "path": "node_modules/fflate/lib/worker.cjs",
+      "bytes": 636,
+      "sha256": "7e04279c47bfcfb60cee1d86b250f6cffce89e922a0bdf959258713a30e0e46a"
+    },
+    {
+      "path": "node_modules/fflate/package.json",
+      "bytes": 3543,
+      "sha256": "5922d8150b307bc0e4e441491c779c45379e9913d348848fca8d5cf02db4d134"
+    },
+    {
+      "path": "node_modules/fflate/umd/index.js",
+      "bytes": 33044,
+      "sha256": "462ef8041fc970e3615a20a9dd2b2e3047a073b2da729ef4f02b634bba8b7b83"
+    },
+    {
+      "path": "node_modules/smol-toml/LICENSE",
+      "bytes": 1499,
+      "sha256": "fa5659948374d4f555594f47f6da073b40dc503e921aeeece30df4362b3051a5"
+    },
+    {
+      "path": "node_modules/smol-toml/README.md",
+      "bytes": 37677,
+      "sha256": "bcaaa3befbd5bc5373cc6d80f4502afbe83179f96dcf9a336c43deb7ffa24c65"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/date.d.ts",
+      "bytes": 2098,
+      "sha256": "c7ad3531c131f2b5b246b2d208b75c5403475ad155b7661fa2d673104b806791"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/date.js",
+      "bytes": 6256,
+      "sha256": "ef924a2a42c7f16761e7098c3ed8e04195ecbcb02d5c369db0aee76f251a409c"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/error.d.ts",
+      "bytes": 1874,
+      "sha256": "02e33cdc5ca75f517f44b31070640be0fe6d0169dd91c266d02a1e2a71e064ac"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/error.js",
+      "bytes": 2910,
+      "sha256": "76f8e47f5fc57273748242d59570656d7c921a80bceb2291ca5a4d7a723e9f29"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/extract.js",
+      "bytes": 13083,
+      "sha256": "3e6f1e5764a091acf2df6a3f257d0467c37a2b9dbfecab1573f17a6489349c90"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/index.cjs",
+      "bytes": 28642,
+      "sha256": "f9029370259e9a43a2f3e64fa1d39e72f3598188380ace83a0abb8261fa33555"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/index.d.ts",
+      "bytes": 2282,
+      "sha256": "b4556819c2ed0cd4016d05a6bfd7d4773c0b5ffb39c8ed547796ce4a1093d9b8"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/index.js",
+      "bytes": 1949,
+      "sha256": "dc8e0afc74477e514f5cb8492b587560c1d7d68cec03a994cc8bc4af99c8da2a"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/parse.d.ts",
+      "bytes": 3194,
+      "sha256": "2b230dc984b6e51b545bfe222f9965cc2ff434164ed9428bec415c5e508a9854"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/parse.js",
+      "bytes": 6484,
+      "sha256": "195e33ea068bf6f3acb5b3342792ac4aa954bba7e751519ba869c00da395ecdb"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/primitive.js",
+      "bytes": 7694,
+      "sha256": "be47fe90bf9a410af0b9204b6b34617f4b38e57f08198b10cb024a0272eb5936"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/stringify.d.ts",
+      "bytes": 1805,
+      "sha256": "628a6a55714fcf4a4eb0e59866ab1e5cc67c1b9e0cfc8524ccc8d6b5ee24ad7c"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/stringify.js",
+      "bytes": 9662,
+      "sha256": "c717d95456426dc8a0b07c9d03a4e434d5dea8254fca24e5fd93a22de3bcd44c"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/struct.js",
+      "bytes": 6273,
+      "sha256": "736742cfa645bbd08bc5396c5f7ddbea5c3b7ac5d61fe86031846f5769131deb"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/util.d.ts",
+      "bytes": 2473,
+      "sha256": "e6b1d3eecb240dc71d0dc28d1beee69cefd6ee014507c822909be0a7117517e0"
+    },
+    {
+      "path": "node_modules/smol-toml/dist/util.js",
+      "bytes": 2636,
+      "sha256": "6327e40efd957128da15867c3a32293950a925570b457b1b78c735452cebc08e"
+    },
+    {
+      "path": "node_modules/smol-toml/package.json",
+      "bytes": 1548,
+      "sha256": "d7ad6488e35b31d46bac6412d2d35225db4d693f02a415d872714ceb7e3d7138"
+    },
+    {
+      "path": "package.json",
+      "bytes": 33,
+      "sha256": "a90fc33418afa2b9cbf4768524b021135b965ecdf993457505bfae3ac44a8428"
+    }
+  ]
+}

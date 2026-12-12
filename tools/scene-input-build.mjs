@@ -28,7 +28,7 @@ export const SCENE_MEMBERS = [
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** @param {string} archive @param {string} destination @returns {Promise<void>} */
-async function extract(archive, destination) {
+export async function extract(archive, destination) {
   // Review all archive members before extracting any; no links or special files.
   execFileSync("python3", ["-c", String.raw`
 import pathlib,sys,tarfile
