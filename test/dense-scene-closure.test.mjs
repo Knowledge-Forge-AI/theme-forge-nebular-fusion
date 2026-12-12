@@ -60,8 +60,10 @@ function run(closure, input) {
   const canonical = take(header.canonicalScene);
   const svg = take(header.svg);
   take(header.previewPng);
+  // rasterize_svg replies carry the export PNG as a fourth body.
+  const raster = header.rasterPng === undefined ? undefined : take(header.rasterPng);
   expect(offset).toBe(output.length);
-  return { header, canonical: canonical.toString("utf8"), svg: svg.toString("utf8") };
+  return { header, canonical: canonical.toString("utf8"), svg: svg.toString("utf8"), raster };
 }
 
 describe("committed dense Scene closure", () => {
@@ -147,6 +149,38 @@ describe("dense Scene adapter", () => {
     const canonical = run(input.root, request(input.root, "canonicalize", scene));
     expect(canonical.header).toMatchObject({ action: "canonicalize", status: "success", valid: true });
     expect(canonical.canonical).toBe(scene);
+  });
+
+  it("renders a compiled SVG to a full-size PNG bound to its digest", async () => {
+    const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
+    const imported = run(input.root, request(input.root, "import_svg", svg));
+    const compiled = run(input.root, request(input.root, "compile", imported.canonical));
+    const digest = compiled.header.receipt.svgDigest;
+    const { width, height } = compiled.header.receipt.artboard;
+
+    const rendered = run(input.root, request(input.root, "rasterize_svg", compiled.svg, { expectedSvgDigest: digest }));
+    expect(rendered.header).toMatchObject({ action: "rasterize_svg", status: "success", valid: true, diagnostics: [] });
+    expect(rendered.header.raster).toMatchObject({ mime: "image/png", width, height, svgDigest: digest });
+    expect(rendered.header.raster.sha256).toBe(`sha256:${sha256(rendered.raster)}`);
+    expect(rendered.raster.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect([rendered.raster.readUInt32BE(16), rendered.raster.readUInt32BE(20)]).toEqual([width, height]);
+    expect(rendered.canonical).toBe("");
+    expect(rendered.svg).toBe("");
+    // The same SVG renders to the same bytes.
+    const again = run(input.root, request(input.root, "rasterize_svg", compiled.svg, { expectedSvgDigest: digest }));
+    expect(again.raster).toEqual(rendered.raster);
+
+    const refused = (text, extra) => {
+      const reply = run(input.root, request(input.root, "rasterize_svg", text, extra));
+      expect(reply.header).toMatchObject({ action: "rasterize_svg", valid: false });
+      expect(reply.raster).toHaveLength(0);
+      return reply.header.diagnostics.map((d) => d.code);
+    };
+    expect(refused(compiled.svg, { expectedSvgDigest: `sha256:${"0".repeat(64)}` })).toEqual(["SCENE_RASTER_SVG_DIGEST_MISMATCH"]);
+    expect(refused(compiled.svg, {})).toEqual(["SCENE_FRAME_INVALID"]);
+    expect(refused(compiled.svg, { expectedSvgDigest: "0".repeat(64) })).toEqual(["SCENE_FRAME_INVALID"]);
+    // Other actions keep three bodies.
+    expect(compiled.raster).toBeUndefined();
   });
 
   it("splits a path at a gap between contours and refuses a cut through one", async () => {

@@ -1,11 +1,17 @@
+use std::sync::Arc;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
-use super::protocol_dto::SceneRasterPreview;
+use super::protocol_dto::{SceneRasterPreview, SceneReceiptDto};
 
 pub(super) const MAX_INLINE_SVG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PNG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PNG_EDGE: u32 = 576;
+/// A full-size export PNG; the same bound the worker applies.
+pub(super) const MAX_EXPORT_PNG_BYTES: usize = (32 * 1024 * 1024 - 16 * 1024) * 3 / 4;
+const MAX_EXPORT_EDGE: u32 = 16_384;
+const MAX_EXPORT_PIXELS: u64 = 16_777_216;
 const RENDERER_BUILD: &str =
     "sha256:22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70";
 const PNG_IHDR_PREFIX: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
@@ -14,6 +20,53 @@ pub(super) fn raster_preview_matches(preview: &SceneRasterPreview, svg_digest: &
     (1..=MAX_PNG_EDGE).contains(&preview.width)
         && (1..=MAX_PNG_EDGE).contains(&preview.height)
         && decode_bound_png(preview, svg_digest, MAX_PNG_BYTES).is_some()
+}
+
+/// A full-size PNG of the compiled scene, bound to its SVG digest and renderer.
+#[derive(Clone)]
+pub struct SceneExportRaster {
+    pub png: Arc<[u8]>,
+    pub width: u32,
+    pub height: u32,
+    pub png_digest: String,
+    pub svg_digest: String,
+    pub renderer_build_digest: String,
+}
+
+impl std::fmt::Debug for SceneExportRaster {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SceneExportRaster")
+            .field("byte_count", &self.png.len())
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Accepts a worker raster only at the receipt's artboard size, within the
+/// export bounds, for the receipt's SVG and the pinned renderer.
+pub(super) fn decode_export_raster(
+    raster: SceneRasterPreview,
+    receipt: &SceneReceiptDto,
+) -> Option<SceneExportRaster> {
+    if !(1..=MAX_EXPORT_EDGE).contains(&raster.width)
+        || !(1..=MAX_EXPORT_EDGE).contains(&raster.height)
+        || u64::from(raster.width) * u64::from(raster.height) > MAX_EXPORT_PIXELS
+        || f64::from(raster.width) != receipt.artboard.width
+        || f64::from(raster.height) != receipt.artboard.height
+    {
+        return None;
+    }
+    let png = decode_bound_png(&raster, &receipt.svg_digest, MAX_EXPORT_PNG_BYTES)?;
+    Some(SceneExportRaster {
+        png: png.into(),
+        width: raster.width,
+        height: raster.height,
+        png_digest: raster.sha256,
+        svg_digest: raster.svg_digest,
+        renderer_build_digest: raster.renderer_build_digest,
+    })
 }
 
 fn decode_bound_png(

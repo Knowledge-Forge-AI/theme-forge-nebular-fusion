@@ -2,6 +2,7 @@ mod dense_wire;
 pub mod exchange;
 pub mod io;
 mod preview;
+pub use preview::SceneExportRaster;
 pub mod protocol_dto;
 pub mod runner;
 pub mod session;

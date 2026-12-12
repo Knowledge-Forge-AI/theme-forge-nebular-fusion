@@ -70,9 +70,13 @@ installs. This matches the Stellar Burst CLI, which runs `magick` from
 `PATH` and scopes its receipts to the same host and ImageMagick version.
 Consequences:
 
-- Burst needs a mode that runs a user-chosen ImageMagick and records its
-  path, version and digest in the receipt; the current bound mode accepts
-  only a root-owned `/nix/store` entry.
+- Burst needs a mode that runs a user-chosen ImageMagick; the existing bound
+  mode accepts only a root-owned `/nix/store` entry. Done in Burst #65:
+  `inspectLocalMagick` and `renderSceneWebpWithLocalMagick`. They bind the
+  resolved path and digest, checking both before every run. The recipe records
+  the version and the binary's digest, which the receipt binds by digest. It
+  doesn't record the path, which can name a private home folder; Nebular keeps
+  the path in its own local settings.
 - Nebular finds ImageMagick itself, because apps opened from the Finder don't
   get the shell's `PATH`: the usual install locations, or a file the user
   picks.
@@ -114,9 +118,20 @@ For the SVG-first illustration roadmap, in this order, each a PR into
    vector-graphics suite (104 tests), the native decoder and runner tests,
    a framed suggestion test against the real Burst engine, and Cloe's
    `trace-detail-1139` suggestions through the Nix-built app (see the PR).
-4. **Desktop WebP export** with a user-installed ImageMagick. Proof: the Hikari and
-   Rei Ai exports matching the CLI byte for byte (183,954 and 300,988 bytes),
-   with the pinned Nix ImageMagick, and a clear message when none is found.
+4. **Desktop WebP export** with a user-installed ImageMagick, in two parts.
+   The maintained export encodes from a full-size PNG of the compiled scene,
+   which its JSON worker rendered; the framed route had no way to ask for one.
+   - **4a, full-size scene rendering** (done): the framed adapter accepts
+     `rasterize_svg` (the SVG as the body, `expectedSvgDigest` in the header)
+     and returns the PNG as a fourth body. The host keeps it for the compiled
+     SVG's digest (`SceneState::rasterize_export`), bound to the receipt's
+     artboard and the pinned renderer.
+   - **4b, WebP export:** pin a Burst archive with the local ImageMagick mode,
+     port the WebP worker and host encoder, find ImageMagick (the usual install
+     locations or a file the user picks) and port the export controls. Proof:
+     the Hikari and Rei Ai exports matching the CLI byte for byte (183,954 and
+     300,988 bytes), with the pinned Nix ImageMagick, and a clear message when
+     none is found.
 
 Steps 1 to 3 don't depend on the WebP export. The native GUI checks
 (native picker, Ventura) remain attended checks after each step.

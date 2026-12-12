@@ -100,6 +100,8 @@ pub struct SceneSession {
     pub validated_json: Option<String>,
     pub compiled_svg: Option<String>,
     pub raster_preview: Option<SceneRasterPreview>,
+    /// The full-size PNG last rendered for export, kept for its SVG digest.
+    pub export_raster: Option<super::preview::SceneExportRaster>,
     pub compact_paths: bool,
     pub compiled_svg_digest: Option<String>,
     pub receipt: Option<SceneReceiptDto>,
@@ -231,6 +233,7 @@ impl SceneSession {
             validated_json: None,
             compiled_svg: None,
             raster_preview: None,
+            export_raster: None,
             compact_paths: false,
             compiled_svg_digest: None,
             receipt: None,
@@ -362,6 +365,7 @@ impl SceneSession {
         self.validated_json = None;
         self.compiled_svg = None;
         self.raster_preview = None;
+        self.export_raster = None;
         self.compiled_svg_digest = None;
         self.receipt = None;
         self.metrics = None;
