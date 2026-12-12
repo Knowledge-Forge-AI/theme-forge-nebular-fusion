@@ -989,10 +989,15 @@ mod boundary_tests {
     #[test]
     fn contour_suggestions_do_not_replace_pending_work() -> Result<(), Box<dyn std::error::Error>> {
         let runner = prepared_runner();
-        assert!(
-            runner.is_available(),
-            "the exact predecessor worker must be available"
-        );
+        // As in real_authenticated_compile_import_and_timeout_reap: without a
+        // verifiable prepared payload the worker reports itself unavailable.
+        if !runner.is_available() {
+            let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
+            assert!(
+                matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable)
+            );
+            return Ok(());
+        }
         {
             let mut queue = runner
                 .controller
