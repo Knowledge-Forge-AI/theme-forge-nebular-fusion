@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use super::dense_wire;
 use super::io::{MAX_REVIEWED_SVG_BYTES, MAX_SVG_FILE_BYTES};
-use super::preview::{MAX_INLINE_SVG_BYTES, raster_preview_matches};
+use super::preview::{
+    MAX_INLINE_SVG_BYTES, SceneExportRaster, decode_export_raster, raster_preview_matches,
+};
 use super::protocol_dto::{
     SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
 };
@@ -47,6 +49,30 @@ fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
             .iter()
             .any(|d| d.code.len() > 128 || d.message.len() > 512)
     {
+        return Err(invalid());
+    }
+    if response.action == "rasterize_svg" {
+        // A raster reply carries only the export PNG, or one refusal.
+        if response.canonical_json.is_some()
+            || response.svg.is_some()
+            || response.receipt.is_some()
+            || response.raster_preview.is_some()
+            || response.metrics.is_some()
+            || response.classification.is_some()
+            || !response.reason_codes.is_empty()
+            || !response.normalizations.is_empty()
+            || response.imported_scene.is_some()
+            || response.reviewed_compact
+            || response.raster.is_some() != response.valid
+            || (response.valid
+                && (response.status != "success" || !response.diagnostics.is_empty()))
+            || (!response.valid && (response.status != "error" || response.diagnostics.is_empty()))
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+    if response.raster.is_some() {
         return Err(invalid());
     }
     if !response.valid {
@@ -190,6 +216,8 @@ struct SceneSubprocessRequest<'a> {
     compact_paths: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     split_path: Option<&'a ScenePathPartition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_svg_digest: Option<&'a str>,
 }
 
 #[derive(Clone, Copy)]
@@ -225,6 +253,9 @@ pub struct SceneSubprocessResponse {
     pub imported_scene: Option<VectorScene>,
     #[serde(default)]
     pub raster_preview: Option<SceneRasterPreview>,
+    /// A full-size export PNG; only framed rasterize_svg replies carry one.
+    #[serde(skip)]
+    pub raster: Option<SceneRasterPreview>,
     #[serde(default)]
     pub reviewed_compact: bool,
     #[serde(default)]
@@ -345,8 +376,10 @@ impl SceneRunner {
         let protocol = scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
         let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
         let request_bytes = match protocol {
-            // The stock worker has no contour actions.
-            SceneWireProtocol::Json if request.split_path.is_some() => {
+            // The stock worker has no contour or full-size raster actions.
+            SceneWireProtocol::Json
+                if request.split_path.is_some() || request.expected_svg_digest.is_some() =>
+            {
                 return Err(StudioCommandError::new(
                     StudioReasonCode::SidecarArtifactUnavailable,
                 ));
@@ -359,6 +392,7 @@ impl SceneRunner {
                 request.dry_run,
                 request.compact_paths,
                 request.split_path,
+                request.expected_svg_digest,
             )
             .map_err(|reason| {
                 if reason == "FRAME_FIELD_LIMIT" {
@@ -763,6 +797,7 @@ impl SceneRunner {
             dry_run: Some(dry_run),
             compact_paths: compact_paths.then_some(true),
             split_path: None,
+            expected_svg_digest: None,
         })
     }
 
@@ -774,6 +809,7 @@ impl SceneRunner {
             dry_run: None,
             compact_paths: None,
             split_path: None,
+            expected_svg_digest: None,
         })
     }
 
@@ -792,7 +828,39 @@ impl SceneRunner {
             dry_run: None,
             compact_paths: Some(compact_paths),
             split_path: Some(partition),
+            expected_svg_digest: None,
         })
+    }
+
+    /// Renders a compiled SVG to a full-size PNG at its receipt's artboard
+    /// size, for export. Only the dense worker can; the PNG is bound to the
+    /// receipt's SVG digest and the pinned renderer.
+    pub fn rasterize_svg(
+        &self,
+        svg_text: &str,
+        receipt: &SceneReceiptDto,
+    ) -> StudioResult<SceneExportRaster> {
+        if svg_text.len() > MAX_REVIEWED_SVG_BYTES {
+            return Err(StudioCommandError::new(StudioReasonCode::ResultTooLarge));
+        }
+        let svg_digest = format!("sha256:{:x}", Sha256::digest(svg_text.as_bytes()));
+        if svg_digest != receipt.svg_digest {
+            return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+        }
+        let response = self.execute_batch(&SceneSubprocessRequest {
+            action: "rasterize_svg",
+            scene: None,
+            svg_text: Some(svg_text),
+            dry_run: None,
+            compact_paths: None,
+            split_path: None,
+            expected_svg_digest: Some(&svg_digest),
+        })?;
+        let raster = response
+            .raster
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::DomainFailed))?;
+        decode_export_raster(raster, receipt)
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))
     }
 
     pub fn import_svg(&self, svg_text: &str) -> StudioResult<SceneSubprocessResponse> {
@@ -803,6 +871,7 @@ impl SceneRunner {
             dry_run: None,
             compact_paths: None,
             split_path: None,
+            expected_svg_digest: None,
         })
     }
 }
@@ -899,6 +968,95 @@ mod boundary_tests {
                 "{field}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn raster_replies_carry_only_an_export_png_bound_to_the_receipt()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use serde_json::{Value, json};
+
+        let digest = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>";
+        let mut scene = VectorScene::default();
+        scene.artboard.width = 1.0;
+        scene.artboard.height = 1.0;
+        let receipt: SceneReceiptDto = serde_json::from_value(json!({
+            "schema": "tfsb.scene-compile-receipt-v1", "diagnostics": [],
+            "sourceSnapshotDigest": "", "sceneSchema": "tfsb.vector-scene-v1",
+            "sceneCompatibility": 1, "sceneCompilerLevel": 1,
+            "sourceDigest": format!("sha256:{}", "0".repeat(64)),
+            "svgDigest": format!("sha256:{}", digest(svg.as_bytes())),
+            "profile": scene.profile, "artboard": scene.artboard,
+            "glyphCatalogDigest": "", "tokenDigest": "",
+            "metrics": {
+                "expandedElementCount": 0, "authoredElementCount": 0, "pathSegmentCount": 0,
+                "glyphCount": 0, "maxNestingDepth": 0, "gradientStopCount": 0
+            }
+        }))?;
+        let png = STANDARD.decode(super::super::preview::PREVIEW_TEST_PNG)?;
+        let descriptor = json!({
+            "mime": "image/png", "width": 1, "height": 1,
+            "sha256": format!("sha256:{}", digest(&png)),
+            "svgDigest": receipt.svg_digest,
+            "rendererBuildDigest": "sha256:22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70"
+        });
+        let field = |raw: &[u8]| json!({"length": raw.len(), "sha256": digest(raw)});
+        let decode = |change: &dyn Fn(&mut Value)| -> Result<SceneSubprocessResponse, Box<dyn std::error::Error>> {
+            let mut header = json!({
+                "version": 1, "action": "rasterize_svg", "status": "success", "valid": true,
+                "diagnostics": [], "canonicalScene": field(&[]), "svg": field(&[]),
+                "previewPng": field(&[]), "raster": descriptor, "rasterPng": field(&png)
+            });
+            change(&mut header);
+            let image: &[u8] = if header.get("raster").is_some() { &png } else { &[] };
+            let header = serde_json::to_vec(&header)?;
+            let mut frame = (header.len() as u32).to_be_bytes().to_vec();
+            frame.extend_from_slice(&header);
+            frame.extend_from_slice(image);
+            Ok(dense_wire::decode(&frame)?)
+        };
+
+        let reply = decode(&|_| {})?;
+        assert!(validate_response(&reply).is_ok());
+        let raster = reply.raster.clone().ok_or("raster")?;
+        let export = super::super::preview::decode_export_raster(raster.clone(), &receipt)
+            .ok_or("export raster")?;
+        assert_eq!(
+            (export.width, export.height, &*export.png),
+            (1, 1, png.as_slice())
+        );
+
+        // A raster reply carries nothing else, and a refusal carries no PNG.
+        let mut extra = reply.clone();
+        extra.reason_codes.push("EXTRA".into());
+        assert!(validate_response(&extra).is_err());
+        let refused = decode(&|header| {
+            header["valid"] = json!(false);
+            header["status"] = json!("error");
+            header["diagnostics"] =
+                json!([{"code": "SCENE_RASTERIZE_FAILED", "message": "m", "severity": "error"}]);
+            header.as_object_mut().map(|h| h.remove("raster"));
+            header["rasterPng"] =
+                json!({"length": 0, "sha256": format!("{:x}", Sha256::digest([]))});
+        })?;
+        assert!(validate_response(&refused).is_ok());
+        let mut refused_with_png = refused;
+        refused_with_png.raster = Some(raster.clone());
+        assert!(validate_response(&refused_with_png).is_err());
+        // Other actions never carry an export PNG.
+        let mut compiled = reply;
+        compiled.action = "compile".into();
+        assert!(validate_response(&compiled).is_err());
+
+        // The PNG must match the receipt's artboard and SVG.
+        let mut other_svg = receipt.clone();
+        other_svg.svg_digest = format!("sha256:{}", "0".repeat(64));
+        assert!(super::super::preview::decode_export_raster(raster.clone(), &other_svg).is_none());
+        let mut larger = receipt;
+        larger.artboard.width = 2.0;
+        assert!(super::super::preview::decode_export_raster(raster, &larger).is_none());
         Ok(())
     }
 

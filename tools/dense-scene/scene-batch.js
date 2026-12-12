@@ -8,8 +8,10 @@ const SVG_LIMIT = 16_000_000;
 const PREVIEW_LIMIT = 4 * 1024 * 1024;
 const REQUEST_LIMIT = 16 * 1024 * 1024;
 const RESPONSE_LIMIT = 32 * 1024 * 1024;
+// A full-size export PNG; the same bound as the engine's base64 reply.
+const EXPORT_PNG_LIMIT = Math.floor((RESPONSE_LIMIT - 16 * 1024) * 3 / 4);
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const actions = new Set(["import_svg", "compile", "canonicalize", "split_path", "suggest_path_splits"]);
+const actions = new Set(["import_svg", "compile", "canonicalize", "split_path", "suggest_path_splits", "rasterize_svg"]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
 class FrameRefusal extends Error {}
@@ -40,6 +42,7 @@ async function readRequest() {
   const compile = header.action === "compile";
   const split = header.action === "split_path";
   const suggest = header.action === "suggest_path_splits";
+  const rasterize = header.action === "rasterize_svg";
   const allowed = new Set(["version", "action", "length", "sha256"]);
   if (compile) {
     allowed.add("dryRun");
@@ -50,8 +53,9 @@ async function readRequest() {
     allowed.add("splitPath");
   }
   if (suggest) allowed.add("suggestPathId");
+  if (rasterize) allowed.add("expectedSvgDigest");
   requireFrame(Object.keys(header).every(key => allowed.has(key)));
-  const { action, length, sha256, dryRun, compactPaths, splitPath, suggestPathId } = header;
+  const { action, length, sha256, dryRun, compactPaths, splitPath, suggestPathId, expectedSvgDigest } = header;
   requireFrame(dryRun === undefined || typeof dryRun === "boolean");
   requireFrame(compactPaths === undefined || typeof compactPaths === "boolean");
   // The cut's own limits are Stellar Burst's; this only checks its shape.
@@ -60,13 +64,15 @@ async function readRequest() {
     (Object.keys(splitPath).join() === "id,newId,cutX" && Number.isSafeInteger(splitPath.cutX) ||
      Object.keys(splitPath).join() === "id,newId,cutY" && Number.isSafeInteger(splitPath.cutY))));
   requireFrame(!suggest || (typeof suggestPathId === "string" && suggestPathId.length > 0 && suggestPathId.length <= 128));
+  requireFrame(!rasterize || (typeof expectedSvgDigest === "string" && /^sha256:[a-f0-9]{64}$/.test(expectedSvgDigest)));
   const body = frame.subarray(4 + headerLength);
-  const svg = action === "import_svg";
+  const svg = action === "import_svg" || rasterize;
   requireFrame(Number.isSafeInteger(length) && length > 0 && length <= (svg ? SVG_LIMIT : SCENE_LIMIT),
     "SCENE_FRAME_FIELD_LIMIT");
   requireFrame(typeof sha256 === "string" && /^[a-f0-9]{64}$/.test(sha256) &&
     body.length === length && hash(body) === sha256);
   const text = utf8.decode(body);
+  if (rasterize) return { action, svgText: text, expectedSvgDigest };
   return svg ? { action, svgText: text } : {
     action, scene: JSON.parse(text),
     ...(dryRun === undefined ? {} : { dryRun }),
@@ -85,6 +91,9 @@ function encodeResponse(response) {
   const canonical = Buffer.from(response.canonicalJson ?? "");
   const svg = Buffer.from(response.svg ?? "");
   const preview = Buffer.from(response.rasterPreview?.bytes ?? "", "base64");
+  // Only rasterize_svg replies carry the export PNG, as a fourth body.
+  const rasterize = response.action === "rasterize_svg";
+  const raster = Buffer.from(response.raster?.bytes ?? "", "base64");
   const metadata = {
     version: 1,
     action: response.action,
@@ -102,13 +111,20 @@ function encodeResponse(response) {
   metadata.canonicalScene = describe(canonical, SCENE_LIMIT);
   metadata.svg = describe(svg, SVG_LIMIT);
   metadata.previewPng = describe(preview, PREVIEW_LIMIT);
+  if (rasterize) {
+    if (response.raster !== undefined) {
+      const { bytes, ...rasterReceipt } = response.raster;
+      metadata.raster = rasterReceipt;
+    }
+    metadata.rasterPng = describe(raster, EXPORT_PNG_LIMIT);
+  }
   const header = Buffer.from(JSON.stringify(metadata));
   requireFrame(header.length <= HEADER_LIMIT &&
-    4 + header.length + canonical.length + svg.length + preview.length <= RESPONSE_LIMIT,
+    4 + header.length + canonical.length + svg.length + preview.length + raster.length <= RESPONSE_LIMIT,
   "SCENE_FRAME_OUTPUT_LIMIT");
   const prefix = Buffer.alloc(4);
   prefix.writeUInt32BE(header.length);
-  return [prefix, header, canonical, svg, preview];
+  return rasterize ? [prefix, header, canonical, svg, preview, raster] : [prefix, header, canonical, svg, preview];
 }
 
 function failure(action, code) {

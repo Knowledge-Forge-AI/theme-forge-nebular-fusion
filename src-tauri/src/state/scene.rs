@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
+use crate::scene::SceneExportRaster;
 use crate::scene::exchange::{
     BRIEF_SCHEMA, BriefPacketEnvelope, EXCHANGE_SCHEMA_VERSION, MAX_CANDIDATE_IDS_COUNT,
     REVIEW_SCHEMA, ReviewPacketEnvelope, SceneExchangePacket, parse_exchange_packet,
@@ -109,6 +110,44 @@ impl SceneState {
             return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
         }
         Ok(())
+    }
+
+    /// Renders the active compiled scene to a full-size PNG for export, before
+    /// any output path is chosen. The raster is kept for the compiled SVG's
+    /// digest, so a second export of the same scene reuses it.
+    pub fn rasterize_export(&self, expected: &SceneExpected) -> StudioResult<SceneExportRaster> {
+        let (svg, receipt) = {
+            let session = self.lock()?;
+            session.check_expected(expected)?;
+            let invalid = || StudioCommandError::new(StudioReasonCode::PlanInvalid);
+            let svg = session.compiled_svg.as_ref().ok_or_else(invalid)?;
+            let receipt = session.receipt.as_ref().ok_or_else(invalid)?;
+            let stored_digest = session.compiled_svg_digest.as_deref().ok_or_else(invalid)?;
+            if receipt.svg_digest.strip_prefix("sha256:") != Some(stored_digest) {
+                return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+            }
+            if let Some(raster) = &session.export_raster
+                && raster.svg_digest == receipt.svg_digest
+                && f64::from(raster.width) == receipt.artboard.width
+                && f64::from(raster.height) == receipt.artboard.height
+            {
+                if compute_sha256(svg.as_bytes()) != stored_digest {
+                    return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+                }
+                return Ok(raster.clone());
+            }
+            (svg.clone(), receipt.clone())
+        };
+        let raster = self.runner().rasterize_svg(&svg, &receipt)?;
+        let mut session = self.lock()?;
+        session.check_expected(expected)?;
+        if session.compiled_svg_digest.as_deref() != raster.svg_digest.strip_prefix("sha256:")
+            || session.receipt.as_ref() != Some(&receipt)
+        {
+            return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+        }
+        session.export_raster = Some(raster.clone());
+        Ok(raster)
     }
 
     pub fn status(&self, request: SceneStatusRequest) -> StudioResult<SceneStatusResponse> {
