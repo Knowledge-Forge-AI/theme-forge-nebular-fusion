@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-studio-scene-choose-webp-encoder"
+description = "Enables the studio_scene_choose_webp_encoder command without any pre-configured scope."
+commands.allow = ["studio_scene_choose_webp_encoder"]
+
+[[permission]]
+identifier = "deny-studio-scene-choose-webp-encoder"
+description = "Denies the studio_scene_choose_webp_encoder command without any pre-configured scope."
+commands.deny = ["studio_scene_choose_webp_encoder"]

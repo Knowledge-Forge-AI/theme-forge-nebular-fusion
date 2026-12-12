@@ -34,8 +34,11 @@ bound:
 | Raster companion `@knowledge-forge-ai/tfsb-raster-resvg` | `0ae938ea…`, 20,809 bytes, version `0.0.0-tfsb47f` | unpublished; the registry returns 404 |
 | `@xmldom/xmldom` 0.9.12, `fflate` 0.8.3, `smol-toml` 1.9.1, `@resvg/resvg-wasm` 2.6.2 | npm integrities | published |
 
-The worker closure is 98 files (4.5 MB unpacked). `framed-scene-prepare.mjs`
-adds `scene-input.json`, making the 99 payload members the roadmap counts.
+The worker closure was 98 files (4.5 MB unpacked) when first committed.
+`framed-scene-prepare.mjs` adds `scene-input.json`, making the 99 payload
+members the roadmap counts. Desktop WebP export (port step 4b) added the WebP
+helper and three Burst files it loads, so the closure is now 102 files and the
+payload 103.
 
 The same runs also changed the Rust host: `serde_json` with the
 `float_roundtrip` feature, plus a test that opacity survives a save and reload
@@ -120,9 +123,11 @@ Done on `claude/dense-scene-production`:
     alone doesn't identify a companion.
 - **Builder:** `node tools/dense-scene-build.mjs <archives> <closure.tgz>
   <closure.json> <work>` checks every archive against its pin, assembles the
-  98-file closure and writes it as a deterministic tarball with a receipt.
-  Two runs give the same bytes, and the 98 files match the engineering
-  worker exactly.
+  closure and writes it as a deterministic tarball with a receipt. Two runs
+  give the same bytes. The first 98-file closure matched the engineering
+  worker exactly; step 4b of the Studio port adds `bin/scene-webp-worker.mjs`
+  and Burst's `illustration/derivative.js`, `area-resample.js` and
+  `privacy.js`.
 - **Committed closure:** `tools/dense-scene/closure.tgz` (1.3 MB) and its
   receipt `closure.json`. The receipt must agree with the pins and with the
   adapter sources, so editing the adapter without rebuilding fails.

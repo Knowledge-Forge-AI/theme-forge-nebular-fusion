@@ -12,15 +12,24 @@ use super::preview::{
     MAX_INLINE_SVG_BYTES, SceneExportRaster, decode_export_raster, raster_preview_matches,
 };
 use super::protocol_dto::{
-    SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
+    SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto, SceneWebpResizeFilter,
 };
 use super::suggestions::{
     ScenePathSuggestions, SuggestionRefusal, SuggestionReplyError, decode_scene_path_suggestions,
 };
 use super::types::{ScenePathPartition, VectorScene};
+use super::webp::{EncodedSceneWebp, InspectedEncoder, Inspection};
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 use crate::sidecar::scene_artifact::{self, SceneWireProtocol};
 use sha2::{Digest, Sha256};
+
+/// The WebP settings a plan asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SceneWebpEncoding {
+    pub(crate) quality: u8,
+    pub(crate) sharp_chroma: bool,
+    pub(crate) resize_filter: Option<SceneWebpResizeFilter>,
+}
 
 fn decode_response(
     protocol: SceneWireProtocol,
@@ -861,6 +870,117 @@ impl SceneRunner {
             .ok_or_else(|| StudioCommandError::new(StudioReasonCode::DomainFailed))?;
         decode_export_raster(raster, receipt)
             .ok_or_else(|| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))
+    }
+
+    /// True when this build's Scene payload carries the WebP helper.
+    pub(crate) fn webp_worker_available(&self) -> bool {
+        scene_artifact::authenticate_webp_worker(&self.node_binary, &self.scene_adapter).is_ok()
+    }
+
+    /// Runs the WebP helper with read access to the payload and to the
+    /// resolved ImageMagick's folder, and nothing else.
+    fn spawn_webp_helper(
+        &self,
+        magick: &Path,
+        arguments: &[String],
+    ) -> StudioResult<(Child, super::webp::WorkerPipes)> {
+        let worker =
+            scene_artifact::authenticate_webp_worker(&self.node_binary, &self.scene_adapter)?;
+        let root = worker
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::SidecarArtifactInvalid))?;
+        let folder = magick
+            .parent()
+            .filter(|folder| folder.is_absolute() && *folder != Path::new("/"))
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::CapabilityUnavailable))?;
+        let (pipes, [stdin, stdout, stderr]) = super::webp::WorkerPipes::connected()
+            .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarCrashed))?;
+        let child = Command::new(&self.node_binary)
+            .arg("--permission")
+            .arg("--allow-child-process")
+            .arg(format!("--allow-fs-read={}", root.display()))
+            .arg(format!("--allow-fs-read={}", folder.display()))
+            .arg(&worker)
+            .args(arguments)
+            .env_clear()
+            .env("NODE_ENV", "production")
+            .env("LANG", "C")
+            .env("LC_ALL", "C")
+            .current_dir(root)
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(stderr)
+            .spawn()
+            .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarCrashed))?;
+        Ok((child, pipes))
+    }
+
+    /// Asks the WebP helper whether `magick`, an already resolved absolute
+    /// path, is a usable ImageMagick 7 install.
+    pub(crate) fn inspect_webp_encoder(
+        &self,
+        magick: &Path,
+        cancel: &AtomicBool,
+    ) -> StudioResult<Inspection> {
+        let path = magick
+            .to_str()
+            .filter(|path| magick.is_absolute() && path.len() <= 4096)
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::CapabilityUnavailable))?;
+        let (mut child, mut pipes) =
+            self.spawn_webp_helper(magick, &["inspect".to_owned(), path.to_owned()])?;
+        let guard = ChildProcessGuard {
+            child: &mut child,
+            reaped: false,
+        };
+        super::webp::supervise_inspection(guard.child, &mut pipes, cancel)
+    }
+
+    /// Encodes an export raster to WebP at `dimensions` with the inspected
+    /// install. The helper checks the install's digest again before running it.
+    pub(crate) fn encode_webp_at_size(
+        &self,
+        raster: SceneExportRaster,
+        dimensions: (u32, u32),
+        encoding: SceneWebpEncoding,
+        encoder: &InspectedEncoder,
+        cancel: &AtomicBool,
+    ) -> StudioResult<EncodedSceneWebp> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(StudioCommandError::new(StudioReasonCode::Cancelled));
+        }
+        let path = encoder
+            .path
+            .to_str()
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::CapabilityUnavailable))?;
+        let SceneWebpEncoding {
+            quality,
+            sharp_chroma,
+            resize_filter,
+        } = encoding;
+        let mut arguments = vec![
+            path.to_owned(),
+            encoder.sha256.clone(),
+            dimensions.0.to_string(),
+            dimensions.1.to_string(),
+            raster.png_digest.clone(),
+            raster.png.len().to_string(),
+        ];
+        if quality != 94 || sharp_chroma {
+            arguments.push(quality.to_string());
+        }
+        if sharp_chroma {
+            arguments.push("sharp-yuv".to_owned());
+        }
+        if let Some(filter) = resize_filter.and_then(SceneWebpResizeFilter::worker_argument) {
+            arguments.push(filter.to_owned());
+        }
+        let (mut child, mut pipes) = self.spawn_webp_helper(&encoder.path, &arguments)?;
+        let guard = ChildProcessGuard {
+            child: &mut child,
+            reaped: false,
+        };
+        super::webp::supervise(guard.child, &mut pipes, raster, dimensions, cancel)
     }
 
     pub fn import_svg(&self, svg_text: &str) -> StudioResult<SceneSubprocessResponse> {
