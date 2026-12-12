@@ -8,6 +8,7 @@ import type {
   Presentation,
   SceneDefinitions,
   SceneElement,
+  SplitPathOperation,
   TransformOperation,
 } from "../types";
 import { PresentationEditor } from "./PresentationEditor";
@@ -16,13 +17,72 @@ import { TransformEditor } from "./TransformEditor";
 export interface ShapeInspectorProps {
   element: SceneElement | null;
   onChange: (updated: SceneElement) => void;
+  /** Resolves false when Studio refuses the cut; the form then keeps its inputs. */
+  onSplitPath?: ((operation: SplitPathOperation) => Promise<boolean>) | undefined;
   definitions?: SceneDefinitions | undefined;
   onUpdateDefinitions?: ((definitions: SceneDefinitions) => void) | undefined;
+}
+
+function PathPartitionEditor({ pathId, onApply }: {
+  pathId: string;
+  onApply: (request: SplitPathOperation) => Promise<boolean>;
+}) {
+  const fieldsId = React.useId();
+  const [axis, setAxis] = React.useState<"x" | "y">("x");
+  const [cut, setCut] = React.useState("");
+  const [newId, setNewId] = React.useState("");
+  const [pending, setPending] = React.useState(false);
+  const [refused, setRefused] = React.useState(false);
+  const coordinate = Number(cut);
+  const id = newId.trim();
+  const ready = /^-?\d+$/.test(cut.trim()) && Number.isSafeInteger(coordinate) && id.length > 0 && id !== pathId;
+
+  async function apply() {
+    if (!ready || pending) return;
+    setPending(true);
+    setRefused(false);
+    try {
+      const position = axis === "x" ? { cutX: coordinate } : { cutY: coordinate };
+      if (await onApply({ type: "splitPath", id: pathId, newId: id, ...position })) {
+        setCut("");
+        setNewId("");
+      } else {
+        setRefused(true);
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <fieldset className="inspector-group" disabled={pending}>
+      <legend className="inspector-legend">Split contours</legend>
+      <div className="inspector-row">
+        <label htmlFor={`${fieldsId}-axis`}>Cut orientation</label>
+        <select id={`${fieldsId}-axis`} value={axis} onChange={event => setAxis(event.target.value === "y" ? "y" : "x")}>
+          <option value="x">Vertical</option>
+          <option value="y">Horizontal</option>
+        </select>
+      </div>
+      <div className="inspector-row">
+        <label htmlFor={`${fieldsId}-cut`}>{axis === "x" ? "Vertical cut (x)" : "Horizontal cut (y)"}</label>
+        <input id={`${fieldsId}-cut`} type="number" step="1" value={cut}
+          onChange={event => setCut(event.target.value)} />
+      </div>
+      <div className="inspector-row">
+        <label htmlFor={`${fieldsId}-new-id`}>{axis === "x" ? "Left path ID" : "Upper path ID"}</label>
+        <input id={`${fieldsId}-new-id`} value={newId} onChange={event => setNewId(event.target.value)} />
+      </div>
+      <button type="button" className="toolbar-btn" disabled={!ready} onClick={() => void apply()}>Split path</button>
+      {refused && <p role="alert">The split was refused. Choose a gap between contours and a new path ID.</p>}
+    </fieldset>
+  );
 }
 
 export function ShapeInspector({
   element,
   onChange,
+  onSplitPath,
   definitions,
   onUpdateDefinitions,
 }: ShapeInspectorProps) {
@@ -349,6 +409,12 @@ export function ShapeInspector({
             />
           </div>
         </fieldset>
+      )}
+
+      {element.type === "path" && element.id && onSplitPath && !element.transform?.length &&
+        element.bounds === undefined && element.presentation?.fill?.type === "solid" &&
+        Object.keys(element.presentation).every(key => key === "fill" || key === "fillRule") && (
+          <PathPartitionEditor key={element.id} pathId={element.id} onApply={onSplitPath} />
       )}
 
       {/* 8. Group */}

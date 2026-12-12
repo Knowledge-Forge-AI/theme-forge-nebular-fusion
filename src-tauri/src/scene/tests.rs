@@ -15,7 +15,7 @@ use super::session::{SceneSession, compute_sha256};
 use super::types::{
     Artboard, ArtboardPolicy, CardinalAnchor, ConnectorEndpoint, ConnectorRouting, Paint,
     Presentation, SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneAccessibility,
-    SceneEditOperation, SceneElement, SceneProfile, VectorScene,
+    SceneEditOperation, SceneElement, ScenePathPartition, SceneProfile, VectorScene,
 };
 use crate::errors::StudioReasonCode;
 
@@ -211,6 +211,63 @@ fn transactional_apply_edits_leaves_scene_untouched_on_failure()
     assert_eq!(session.revision, initial_revision);
     assert_eq!(session.draft_input_digest, initial_digest);
     assert!(!session.dirty);
+    Ok(())
+}
+
+#[test]
+fn split_path_operation_accepts_one_axis_only() -> Result<(), Box<dyn std::error::Error>> {
+    let vertical: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "splitPath", "id": "compound", "newId": "left", "cutX": 15
+    }))?;
+    assert_eq!(
+        vertical,
+        SceneEditOperation::SplitPath(ScenePathPartition::Vertical {
+            id: "compound".into(),
+            new_id: "left".into(),
+            cut_x: 15,
+        })
+    );
+    let horizontal: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "splitPath", "id": "compound", "newId": "upper", "cutY": -4
+    }))?;
+    assert!(matches!(
+        horizontal,
+        SceneEditOperation::SplitPath(ScenePathPartition::Horizontal { cut_y: -4, .. })
+    ));
+    for refused in [
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b"}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1, "cutY": 2}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1.5}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1, "extra": true}),
+    ] {
+        assert!(serde_json::from_value::<SceneEditOperation>(refused).is_err());
+    }
+    // The worker sees the cut exactly as the frontend sent it.
+    assert_eq!(
+        serde_json::to_value(match &vertical {
+            SceneEditOperation::SplitPath(partition) => partition,
+            _ => return Err("not a split".into()),
+        })?,
+        serde_json::json!({"id": "compound", "newId": "left", "cutX": 15})
+    );
+    Ok(())
+}
+
+#[test]
+fn local_edits_refuse_a_split() -> Result<(), Box<dyn std::error::Error>> {
+    let mut session = SceneSession::new();
+    let before = session.revision;
+    let split = SceneEditOperation::SplitPath(ScenePathPartition::Vertical {
+        id: "compound".into(),
+        new_id: "left".into(),
+        cut_x: 15,
+    });
+    let error = session
+        .apply_edits(vec![SceneEditOperation::SetProfile { profile: SceneProfile::Illustration }, split])
+        .err()
+        .ok_or("a split mixed with local edits was accepted")?;
+    assert_eq!(error.reason_code(), StudioReasonCode::ProtocolInvalid);
+    assert_eq!(session.revision, before);
     Ok(())
 }
 

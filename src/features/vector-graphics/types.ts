@@ -391,7 +391,18 @@ export type ExpectedBinding = SceneExpected;
 // ---------------------------------------------------------------------------
 // Typed Scene Edit Operations (aligned with native SceneEditOperation enum)
 // ---------------------------------------------------------------------------
+/** One straight cut through a path's contours, made by the Scene worker. */
+export type SplitPathOperation = {
+  readonly type: "splitPath";
+  readonly id: string;
+  readonly newId: string;
+} & (
+  | { readonly cutX: number; readonly cutY?: never }
+  | { readonly cutY: number; readonly cutX?: never }
+);
+
 export type SceneEditOperation =
+  | SplitPathOperation
   | { readonly type: "setArtboard"; readonly artboard: Artboard }
   | { readonly type: "setProfile"; readonly profile: SceneProfile }
   | { readonly type: "setAccessibility"; readonly accessibility: SceneAccessibility }

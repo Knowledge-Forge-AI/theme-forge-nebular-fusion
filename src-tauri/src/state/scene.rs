@@ -23,7 +23,8 @@ use crate::scene::protocol_dto::{
 use crate::scene::runner::SceneRunner;
 use crate::scene::session::{ReplacementReservation, SceneSession, compute_sha256};
 use crate::scene::types::{
-    SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneAccessibility, VectorScene,
+    SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneAccessibility,
+    SceneEditOperation, VectorScene,
 };
 
 pub struct SceneState {
@@ -365,6 +366,32 @@ impl SceneState {
     }
 
     pub fn edit(&self, request: SceneEditRequest) -> StudioResult<SceneDraftResponse> {
+        // A split is made by the Scene worker, outside the session lock. The
+        // result commits only if the draft is still the one the cut was made
+        // against. A split sent with other operations is refused below.
+        if let [SceneEditOperation::SplitPath(partition)] = request.operations.as_slice() {
+            let (scene, compact_paths) = {
+                let session = self.lock()?;
+                session.check_expected(&request.expected)?;
+                (session.current_scene.clone(), session.compact_paths)
+            };
+            let response = self
+                .shared
+                .runner
+                .split_path(&scene, partition, compact_paths)?;
+            if !response.valid {
+                return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
+            }
+            let canonical = response
+                .canonical_json
+                .ok_or_else(|| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))?;
+            let tentative: VectorScene = serde_json::from_str(&canonical)
+                .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid))?;
+            let mut session = self.lock()?;
+            session.check_expected(&request.expected)?;
+            session.commit_scene_edit(tentative, false)?;
+            return Ok(session.draft_response());
+        }
         let mut session = self.lock()?;
         session.check_expected(&request.expected)?;
         session.apply_edits(request.operations)?;
