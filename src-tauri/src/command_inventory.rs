@@ -6,6 +6,8 @@ pub(crate) static STUDIO_COMMAND_NAMES: &[&str] = &[
     "studio_host_status",
     "studio_select_project",
     "studio_select_source",
+    "studio_select_illustration",
+    "studio_illustration_preview",
     "studio_host_shutdown",
     "studio_design_packet_import",
     "studio_design_packet_export",

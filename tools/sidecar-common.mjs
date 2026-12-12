@@ -47,7 +47,7 @@ import { inventoryTree } from "./candidate-provenance.mjs";
  * @typedef {{ [key: string]: unknown }} BuildInputs
  * @typedef {{ target: string, source: string, root: string, nativeSha256: string, nativeBytes: number, manifestSha256: string, prefix: string, runtimeSha256: string, runtimeBytes: number, runtime: import("./node-runtime-authority.mjs").NixSourceRuntime | null }} NativeAuthority
  * @typedef {{ inventorySha256: string, requestsSha256: string, resultsSha256: string }} ProtocolRecord
- * @typedef {{ "1.0": ProtocolRecord, "1.1": ProtocolRecord, "1.2": ProtocolRecord }} ProtocolMap
+ * @typedef {{ "1.0": ProtocolRecord, "1.1": ProtocolRecord, "1.2": ProtocolRecord, "1.3": ProtocolRecord }} ProtocolMap
  * @typedef {keyof ProtocolMap} ProtocolVersion
  * @typedef {{ actualInputDigest: string, model: string, baseCommit?: string, sourceCandidate?: string, sourceIdentity?: string }} ManifestSource
  * @typedef {{ name: string, version: string, tarball?: PackageIdentity }} ManifestCore
@@ -131,12 +131,15 @@ const PROTOCOL_FILES = [
   "inventory.json",
   "inventory-1.1.json",
   "inventory-1.2.json",
+  "inventory-1.3.json",
   "requests.schema.json",
   "requests-1.1.schema.json",
   "requests-1.2.schema.json",
+  "requests-1.3.schema.json",
   "results.schema.json",
   "results-1.1.schema.json",
   "results-1.2.schema.json",
+  "results-1.3.schema.json",
 ];
 const LEGAL_FILES = ["LICENSE", "NOTICE", "COMMERCIAL-LICENSE.md"];
 const RASTER_FILES = ["package.json", "index.js", "index.d.ts", "LICENSE", "NOTICE", "COMMERCIAL-LICENSE.md", "MPL-2.0.txt", "THIRD_PARTY_NOTICES.md"];
@@ -144,7 +147,7 @@ const STELLAR_BINDING_SCHEMA = "tfsb.nebular-stellar-input-binding-v1";
 const STELLAR_PRODUCT = "theme-forge-stellar-burst";
 const NEBULAR_PRODUCT = "theme-forge-nebular-fusion";
 /** @type {readonly ProtocolVersion[]} */
-const PROTOCOL_VERSIONS = ["1.0", "1.1", "1.2"];
+const PROTOCOL_VERSIONS = ["1.0", "1.1", "1.2", "1.3"];
 
 // Select the declared standalone layout first; an unrelated ancestor package
 // never establishes repository ownership. The private layout is exactly apps/studio.
@@ -1004,7 +1007,7 @@ export function validateManifestShape(manifest, { testOnlyAllowNonProductionIden
   }
 
   exactRecord(manifest.runtime, ["mode", "sha256", "size", "target", "v8", "version"], "manifest runtime");
-  exactRecord(manifest.protocol, ["1.0", "1.1", "1.2"], "manifest protocol");
+  exactRecord(manifest.protocol, PROTOCOL_VERSIONS, "manifest protocol");
   for (const version of PROTOCOL_VERSIONS) exactRecord(manifest.protocol[version], ["inventorySha256", "requestsSha256", "resultsSha256"], `manifest protocol ${version}`);
   exactRecord(manifest.native, ["abi", "backend", "sha256", "size", "target"], "manifest native");
   exactRecord(manifest.raster, ["name", "packageJsonSha256", "version"], "manifest raster");
@@ -1065,7 +1068,10 @@ export function validateManifestShape(manifest, { testOnlyAllowNonProductionIden
         || manifest.protocol["1.1"].resultsSha256 !== "dee9513c61ed767e260d6dd16a13420c26f745850c7a6055cf6213e52571be60"
         || manifest.protocol["1.2"].inventorySha256 !== "b620544ad644a7293313212a9585cd9e07af93608f2beac4e36b4bc99d812638"
         || manifest.protocol["1.2"].requestsSha256 !== "e63252413eaebc2f5a73ad0973d48a51908f8d0604b09440774948bd935daf89"
-        || manifest.protocol["1.2"].resultsSha256 !== "d6259a45a4da2185761098ebf6f8d0f5ff80f08f41d3e34a4a3d69f792760fd1") {
+        || manifest.protocol["1.2"].resultsSha256 !== "d6259a45a4da2185761098ebf6f8d0f5ff80f08f41d3e34a4a3d69f792760fd1"
+        || manifest.protocol["1.3"].inventorySha256 !== "781f4d9d5578e69fa7b76f60b94fe47b39a3beeea9144c4f2d678b30f0bcd409"
+        || manifest.protocol["1.3"].requestsSha256 !== "8c3ffaa3dc6c6fd2a25da30e6902436a9e4171c6070fa20caea6df9b58dfac81"
+        || manifest.protocol["1.3"].resultsSha256 !== "e579b3fecb11487688ab9d58961f13f36a3ee4acdfe888be40efaa0863d0d71f") {
       throw new Error("manifest fixed identity is invalid");
     }
     if (manifest.target === "aarch64-apple-darwin") {
@@ -1291,6 +1297,7 @@ export async function prepareSidecar(options = {}) {
       "1.0": { inventorySha256: "", requestsSha256: "", resultsSha256: "" },
       "1.1": { inventorySha256: "", requestsSha256: "", resultsSha256: "" },
       "1.2": { inventorySha256: "", requestsSha256: "", resultsSha256: "" },
+      "1.3": { inventorySha256: "", requestsSha256: "", resultsSha256: "" },
     };
     for (const version of PROTOCOL_VERSIONS) {
       const suffix = version === "1.0" ? "" : `-${version}`;

@@ -14,6 +14,8 @@
     "allow-studio-host-status",
     "allow-studio-select-project",
     "allow-studio-select-source",
+    "allow-studio-select-illustration",
+    "allow-studio-illustration-preview",
     "allow-studio-host-shutdown",
     "allow-studio-design-packet-import",
     "allow-studio-design-packet-export",

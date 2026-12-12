@@ -1,4 +1,4 @@
-export type ProtocolVersion = "1.0" | "1.1" | "1.2";
+export type ProtocolVersion = "1.0" | "1.1" | "1.2" | "1.3";
 export type StudioHostSource = "rust-tauri" | "fixture-test";
 export type StudioHostState = "not-started" | "verifying" | "starting" | "initializing" | "ready" | "stopping" | "stopped" | "crashed" | "failed";
 export type ProjectOpenMode = "existing" | "import-target";
@@ -16,7 +16,7 @@ export interface StudioHostStatus {
   readonly studioVersion: string;
   readonly manifestDigest: string | null;
   readonly state: StudioHostState;
-  readonly selectedProtocolVersion: "1.2" | null;
+  readonly selectedProtocolVersion: "1.2" | "1.3" | null;
   readonly serverVersion: string | null;
   readonly methods: readonly string[];
   readonly capabilities: StudioHostCapabilitySummary | null;
@@ -39,6 +39,19 @@ export interface StudioHostCapabilitySummary {
     readonly consumerInstall: true; readonly consumerSync: true; readonly derive: true;
     readonly export: boolean; readonly qaBaseline: boolean;
   };
+  readonly illustration?: StudioIllustrationCapability;
+}
+
+export interface StudioIllustrationCapability {
+  readonly schemaVersion: 1;
+  readonly methods: Readonly<{ readonly open: true; readonly previewGet: true }>;
+  readonly limits: Readonly<{
+    readonly maxPreviewBytes: 4_194_304;
+    readonly maxDimension: 1_024;
+    readonly maxPixels: 1_048_576;
+    readonly maxDerivativeHandles: 4;
+  }>;
+  readonly state: "read-only";
 }
 
 export interface StudioProjectOpen {

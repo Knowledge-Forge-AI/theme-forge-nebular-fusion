@@ -518,6 +518,7 @@ fn protocol_file(version: &str, kind: &str) -> String {
         "1.0" => "",
         "1.1" => "-1.1",
         "1.2" => "-1.2",
+        "1.3" => "-1.3",
         _ => return String::new(),
     };
     let schema = if kind == "inventory" { "" } else { ".schema" };
@@ -883,30 +884,58 @@ fn verify_manifest(
     {
         return Err(io::Error::other("manifest consequence identity"));
     }
-    if manifest.protocol.len() != 3 {
-        return Err(io::Error::other("protocol inventory"));
-    }
-    let expected_protocol = [
-        (
-            "1.0",
-            "96fdbcf0c56c1890d44363c34c80d8dacfccb37196de8050ab2d1afc7a3e0f70",
-            "5fa687ed6434b4f0ec6288bf4285f4109ab63afe55e2235d52f04f8ed77a8827",
-            "5b8f0f057d0dbcabf1b5d83765e476baececd5e7cdb5696bfcb1ac1826f84ff1",
-        ),
-        (
-            "1.1",
-            "9d58e954e62169e87648814372a381653e9e69df5a0ce722251e6e46951dfe8a",
-            "b5a10078862c8e03e951a67a8e7cd125c5d4d23619c3d32a9fb41a762629d54f",
-            "dee9513c61ed767e260d6dd16a13420c26f745850c7a6055cf6213e52571be60",
-        ),
-        (
-            "1.2",
-            "b620544ad644a7293313212a9585cd9e07af93608f2beac4e36b4bc99d812638",
-            "e63252413eaebc2f5a73ad0973d48a51908f8d0604b09440774948bd935daf89",
-            "d6259a45a4da2185761098ebf6f8d0f5ff80f08f41d3e34a4a3d69f792760fd1",
-        ),
-    ];
-    for (version, inventory_digest, requests_digest, results_digest) in expected_protocol {
+    // A payload carries either the legacy 1.0-1.2 schemas or 1.0-1.3; Studio
+    // only offers the illustration panel when the sidecar negotiates 1.3.
+    let expected_protocol: &[(&str, &str, &str, &str)] = match manifest.protocol.len() {
+        3 => &[
+            (
+                "1.0",
+                "96fdbcf0c56c1890d44363c34c80d8dacfccb37196de8050ab2d1afc7a3e0f70",
+                "5fa687ed6434b4f0ec6288bf4285f4109ab63afe55e2235d52f04f8ed77a8827",
+                "5b8f0f057d0dbcabf1b5d83765e476baececd5e7cdb5696bfcb1ac1826f84ff1",
+            ),
+            (
+                "1.1",
+                "9d58e954e62169e87648814372a381653e9e69df5a0ce722251e6e46951dfe8a",
+                "b5a10078862c8e03e951a67a8e7cd125c5d4d23619c3d32a9fb41a762629d54f",
+                "dee9513c61ed767e260d6dd16a13420c26f745850c7a6055cf6213e52571be60",
+            ),
+            (
+                "1.2",
+                "b620544ad644a7293313212a9585cd9e07af93608f2beac4e36b4bc99d812638",
+                "e63252413eaebc2f5a73ad0973d48a51908f8d0604b09440774948bd935daf89",
+                "d6259a45a4da2185761098ebf6f8d0f5ff80f08f41d3e34a4a3d69f792760fd1",
+            ),
+        ],
+        4 => &[
+            (
+                "1.0",
+                "96fdbcf0c56c1890d44363c34c80d8dacfccb37196de8050ab2d1afc7a3e0f70",
+                "5fa687ed6434b4f0ec6288bf4285f4109ab63afe55e2235d52f04f8ed77a8827",
+                "5b8f0f057d0dbcabf1b5d83765e476baececd5e7cdb5696bfcb1ac1826f84ff1",
+            ),
+            (
+                "1.1",
+                "9d58e954e62169e87648814372a381653e9e69df5a0ce722251e6e46951dfe8a",
+                "b5a10078862c8e03e951a67a8e7cd125c5d4d23619c3d32a9fb41a762629d54f",
+                "dee9513c61ed767e260d6dd16a13420c26f745850c7a6055cf6213e52571be60",
+            ),
+            (
+                "1.2",
+                "b620544ad644a7293313212a9585cd9e07af93608f2beac4e36b4bc99d812638",
+                "e63252413eaebc2f5a73ad0973d48a51908f8d0604b09440774948bd935daf89",
+                "d6259a45a4da2185761098ebf6f8d0f5ff80f08f41d3e34a4a3d69f792760fd1",
+            ),
+            (
+                "1.3",
+                "781f4d9d5578e69fa7b76f60b94fe47b39a3beeea9144c4f2d678b30f0bcd409",
+                "8c3ffaa3dc6c6fd2a25da30e6902436a9e4171c6070fa20caea6df9b58dfac81",
+                "e579b3fecb11487688ab9d58961f13f36a3ee4acdfe888be40efaa0863d0d71f",
+            ),
+        ],
+        _ => return Err(io::Error::other("protocol inventory")),
+    };
+    for &(version, inventory_digest, requests_digest, results_digest) in expected_protocol {
         let identity = manifest
             .protocol
             .get(version)
