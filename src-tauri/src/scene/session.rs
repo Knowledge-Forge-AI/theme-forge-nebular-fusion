@@ -47,10 +47,14 @@ pub struct RetainedPlan {
     pub expires_at: Instant,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanKind {
     SaveJson,
     ExportSvg,
+    /// A WebP of the compiled scene; the digest binds the encoded bytes.
+    ExportWebp {
+        output_digest: String,
+    },
 }
 
 impl RetainedPlan {
@@ -100,6 +104,8 @@ pub struct SceneSession {
     pub validated_json: Option<String>,
     pub compiled_svg: Option<String>,
     pub raster_preview: Option<SceneRasterPreview>,
+    /// The full-size PNG last rendered for export, kept for its SVG digest.
+    pub export_raster: Option<super::preview::SceneExportRaster>,
     pub compact_paths: bool,
     pub compiled_svg_digest: Option<String>,
     pub receipt: Option<SceneReceiptDto>,
@@ -231,6 +237,7 @@ impl SceneSession {
             validated_json: None,
             compiled_svg: None,
             raster_preview: None,
+            export_raster: None,
             compact_paths: false,
             compiled_svg_digest: None,
             receipt: None,
@@ -362,6 +369,7 @@ impl SceneSession {
         self.validated_json = None;
         self.compiled_svg = None;
         self.raster_preview = None;
+        self.export_raster = None;
         self.compiled_svg_digest = None;
         self.receipt = None;
         self.metrics = None;
@@ -378,6 +386,7 @@ impl SceneSession {
 
     pub fn dispose(&mut self) {
         self.disposed = true;
+        self.export_raster = None;
         self.active_replacement_intent = None;
         self.retained_save_plan = None;
         self.retained_export_plan = None;
@@ -397,6 +406,7 @@ impl SceneSession {
             draft_input_digest: self.draft_input_digest.clone(),
             token_snapshot_id: self.token_snapshot_id.clone(),
             has_compiled_svg: self.compiled_svg.is_some(),
+            webp_encoder: None,
             compiled_svg_digest: self.compiled_svg_digest.clone(),
             retained_save_plan: self
                 .retained_save_plan
@@ -703,12 +713,42 @@ impl SceneSession {
     }
 
     pub fn retain_export_plan(&mut self, target_path: PathBuf) -> StudioResult<ScenePlanResponse> {
+        let svg = self
+            .compiled_svg
+            .as_ref()
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::PlanInvalid))?;
+        let bytes = svg.as_bytes().to_vec();
+        let digest = self
+            .compiled_svg_digest
+            .clone()
+            .unwrap_or_else(|| compute_sha256(&bytes));
+        let parent = get_parent_identity(&target_path)?;
+        self.retain_scene_export(target_path, parent, bytes, digest, PlanKind::ExportSvg)
+    }
+
+    /// Retains an export of the compiled scene, as SVG or as encoded WebP
+    /// bytes. Both need compiled evidence for the current validated draft.
+    pub(crate) fn retain_scene_export(
+        &mut self,
+        target_path: PathBuf,
+        parent_identity: (u64, u64),
+        bytes: Vec<u8>,
+        svg_digest: String,
+        kind: PlanKind,
+    ) -> StudioResult<ScenePlanResponse> {
         if self.disposed {
             return Err(StudioCommandError::new(StudioReasonCode::ContextStale));
         }
-        let Some(ref svg) = self.compiled_svg else {
-            return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+        let target_kind = match kind {
+            PlanKind::ExportSvg => "svg",
+            PlanKind::ExportWebp { .. } => "webp",
+            PlanKind::SaveJson => {
+                return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+            }
         };
+        if self.compiled_svg.is_none() {
+            return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+        }
         let Some(ref receipt) = self.receipt else {
             return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
         };
@@ -722,8 +762,6 @@ impl SceneSession {
             return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
         }
 
-        let parent_identity = get_parent_identity(&target_path)?;
-
         let now = Instant::now();
         let plan_id = format!(
             "scene-export-plan-{:x}",
@@ -734,12 +772,7 @@ impl SceneSession {
         );
         let display = display_name(&target_path)
             .ok_or_else(|| StudioCommandError::new(StudioReasonCode::SelectionRejected))?;
-        let bytes = svg.as_bytes().to_vec();
         let byte_count = bytes.len();
-        let digest = self
-            .compiled_svg_digest
-            .clone()
-            .unwrap_or_else(|| compute_sha256(&bytes));
         let expires_at = now + PLAN_TTL;
         let expires_at_unix_ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -748,12 +781,12 @@ impl SceneSession {
 
         self.retained_export_plan = Some(RetainedPlan {
             plan_id: plan_id.clone(),
-            kind: PlanKind::ExportSvg,
+            kind,
             target_path,
             target_display_name: display.clone(),
             target_parent_identity: parent_identity,
             bytes,
-            canonical_digest: digest.clone(),
+            canonical_digest: svg_digest.clone(),
             session_id: self.session_id.clone(),
             revision: self.revision,
             created_at: now,
@@ -764,9 +797,9 @@ impl SceneSession {
             cancelled: false,
             plan_id: Some(plan_id),
             target_display_name: Some(display),
-            target_kind: Some("svg".to_owned()),
+            target_kind: Some(target_kind.to_owned()),
             byte_count: Some(byte_count),
-            canonical_digest: Some(digest),
+            canonical_digest: Some(svg_digest),
             expires_at_unix_ms: Some(expires_at_unix_ms),
         })
     }

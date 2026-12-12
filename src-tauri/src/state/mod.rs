@@ -6,3 +6,4 @@ pub mod scene;
 
 pub mod app_theme;
 pub(crate) mod scene_tokens;
+pub(crate) mod webp_encoder;

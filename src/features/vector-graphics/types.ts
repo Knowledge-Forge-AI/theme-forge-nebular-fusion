@@ -465,6 +465,8 @@ export interface SceneStatusResponse {
   readonly draftInputDigest: string;
   readonly tokenSnapshotId?: string | undefined;
   readonly hasCompiledSvg: boolean;
+  /** What the host found for WebP export. */
+  readonly webpEncoder?: SceneWebpEncoderStatus | undefined;
   readonly compiledSvgDigest?: string | undefined;
   readonly retainedSavePlan: boolean;
   readonly retainedExportPlan: boolean;
@@ -597,6 +599,26 @@ export interface ScenePublicationResponse {
 export interface SceneExportPlanRequest {
   readonly expected: SceneExpected;
   readonly defaultName?: string | undefined;
+  readonly format?: SceneExportFormat | undefined;
+  /** WebP only: a smaller width that keeps the artboard's exact ratio. */
+  readonly outputWidth?: number | undefined;
+  readonly quality?: SceneWebpQuality | undefined;
+  readonly sharpChroma?: boolean | undefined;
+  /** WebP only, with outputWidth: Lanczos is the default. */
+  readonly resizeFilter?: SceneWebpResizeFilter | undefined;
+}
+
+export type SceneExportFormat = "svg" | "webp";
+export type SceneWebpQuality = 93 | 94 | 96;
+export type SceneWebpResizeFilter = "Lanczos" | "Catrom" | "Mitchell";
+
+/** Whether WebP export can run. The ImageMagick path stays in the host. */
+export interface SceneWebpEncoderStatus {
+  readonly state: "ready" | "missing" | "refused" | "unsupported";
+  /** True when the install is one the user chose. */
+  readonly chosen: boolean;
+  readonly version?: string | undefined;
+  readonly message?: string | undefined;
 }
 
 // 12. studio_scene_bind_tokens
@@ -694,6 +716,8 @@ export interface VectorGraphicsBridge {
   savePlan(request: SceneSavePlanRequest): Promise<ScenePlanResponse>;
   saveApply(request: SceneApplyRequest): Promise<ScenePublicationResponse>;
   exportPlan(request: SceneExportPlanRequest): Promise<ScenePlanResponse>;
+  /** Opens a picker for the magick executable and reports what the host found. */
+  chooseWebpEncoder?(): Promise<SceneWebpEncoderStatus>;
   exportApply(request: SceneApplyRequest): Promise<ScenePublicationResponse>;
   bindTokens(request: SceneTokenBindRequest): Promise<SceneDraftResponse>;
   createBrief(request: SceneBriefRequest): Promise<ScenePacketResponse>;

@@ -36,6 +36,7 @@ pub(crate) static STUDIO_COMMAND_NAMES: &[&str] = &[
     "studio_scene_save_apply",
     "studio_scene_export_plan",
     "studio_scene_export_apply",
+    "studio_scene_choose_webp_encoder",
     "studio_scene_bind_tokens",
     "studio_scene_brief_create",
     "studio_scene_packet_import",

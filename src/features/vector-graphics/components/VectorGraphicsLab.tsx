@@ -17,8 +17,12 @@ import type {
   ScenePresetName,
   SceneProfile,
   SceneReceiptDto,
+  SceneExportFormat,
   SceneStatusResponse,
   SceneVerificationResponse,
+  SceneWebpEncoderStatus,
+  SceneWebpQuality,
+  SceneWebpResizeFilter,
   VectorGraphicsBridge,
   VectorGraphicsLabProps,
   VectorScene,
@@ -26,7 +30,7 @@ import type {
 import { TauriVectorGraphicsBridge } from "../vector-graphics-bridge";
 import { SerializedEditQueue } from "../edit-queue";
 import { BlobPreviewManager } from "../blob-preview";
-import { ActionToolbar } from "./ActionToolbar";
+import { ActionToolbar, type PendingExportPlan } from "./ActionToolbar";
 import { CanvasPreview } from "./CanvasPreview";
 import { LayerList } from "./LayerList";
 import { ShapeInspector } from "./ShapeInspector";
@@ -169,7 +173,8 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
 
   // Workflows & Plans
   const [pendingSavePlan, setPendingSavePlan] = useState<ScenePlanResponse | null>(null);
-  const [pendingExportPlan, setPendingExportPlan] = useState<ScenePlanResponse | null>(null);
+  const [pendingExportPlan, setPendingExportPlan] = useState<PendingExportPlan | null>(null);
+  const [webpEncoder, setWebpEncoder] = useState<SceneWebpEncoderStatus | undefined>(undefined);
   const [retainedPackets, setRetainedPackets] = useState<readonly ScenePacketResponse[]>([]);
   const [selectedPacketId, setSelectedPacketId] = useState<string | null>(null);
   const [lastVerification, setLastVerification] = useState<SceneVerificationResponse | null>(null);
@@ -299,6 +304,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     const refresh = async () => {
       try {
         const status = await bridge.getStatus();
+        if (active) setWebpEncoder(status.webpEncoder);
         if (active && status.sessionId === sessionIdRef.current) {
           setSourceWarning(status.diagnostics?.find(d => d.code === "TOKEN_SOURCE_CHANGED")?.message ?? null);
         }
@@ -717,16 +723,35 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     }
   };
 
-  // Export SVG Plan / Apply
-  const handleInitiateExportPlan = async () => {
+  // Export plan (SVG, or WebP with the options the toolbar chose) and apply
+  const handleInitiateExportPlan = async (
+    format?: SceneExportFormat,
+    outputWidth?: number,
+    quality?: SceneWebpQuality,
+    sharpChroma?: boolean,
+    resizeFilter?: SceneWebpResizeFilter,
+  ) => {
     setIsActionInProgress(true);
     setPublicationError(null);
     try {
       await flushBeforeAction();
       if (!editQueueRef.current) return;
-      const plan = await bridge.exportPlan({ expected: editQueueRef.current.getExpected() });
+      const plan = await bridge.exportPlan({
+        expected: editQueueRef.current.getExpected(),
+        ...(format === undefined ? {} : { format }),
+        ...(outputWidth === undefined ? {} : { outputWidth }),
+        ...(quality === undefined ? {} : { quality }),
+        ...(sharpChroma === undefined ? {} : { sharpChroma }),
+        ...(resizeFilter === undefined ? {} : { resizeFilter }),
+      });
       if (!plan.cancelled) {
-        setPendingExportPlan(plan);
+        setPendingExportPlan({
+          ...plan,
+          requestedOutputWidth: outputWidth,
+          requestedQuality: quality,
+          sharpChroma,
+          requestedResizeFilter: resizeFilter,
+        });
       }
     } catch (err) {
       setPublicationError(formatPublicationError(err));
@@ -751,6 +776,19 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
       }
     } catch (err) {
       setPendingExportPlan(null);
+      setPublicationError(formatPublicationError(err));
+    } finally {
+      setIsActionInProgress(false);
+    }
+  };
+
+  const handleChooseWebpEncoder = async () => {
+    if (!bridge.chooseWebpEncoder) return;
+    setIsActionInProgress(true);
+    setPublicationError(null);
+    try {
+      setWebpEncoder(await bridge.chooseWebpEncoder());
+    } catch (err) {
       setPublicationError(formatPublicationError(err));
     } finally {
       setIsActionInProgress(false);
@@ -918,6 +956,8 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         dirty={dirty}
         isActionInProgress={isActionInProgress}
         canSaveOrExport={canSaveOrExport}
+        webpEncoder={webpEncoder}
+        exportArtboard={receipt?.artboard}
         pendingSavePlan={pendingSavePlan}
         pendingExportPlan={pendingExportPlan}
         onNewScene={handleNewScene}
@@ -929,6 +969,7 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
         onInitiateExportPlan={handleInitiateExportPlan}
         onApplyExportPlan={handleApplyExportPlan}
         onCancelExportPlan={() => setPendingExportPlan(null)}
+        onChooseWebpEncoder={bridge.chooseWebpEncoder ? handleChooseWebpEncoder : undefined}
         onBindTokens={handleBindTokens}
       />
 

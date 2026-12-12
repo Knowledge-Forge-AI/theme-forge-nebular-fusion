@@ -1,14 +1,14 @@
 {
   "schema": "nebular-dense-scene-pins-v1",
-  "note": "Development pins. core is npm pack of public Burst main 46abde10813485145c74cf041bec440c259820de; raster is the companion from Burst CI. Both move to the published Burst release and companion before Nebular's release.",
+  "note": "Development pins. core is npm pack of public Burst staging bb2d2424abc8cea80a64a4a70663d9f714cc86e4 (Burst #65, the local ImageMagick mode); raster is the companion from Burst CI. Both move to the published Burst release and companion before Nebular's release.",
   "archives": [
     {
       "key": "core",
       "package": "@knowledge-forge-ai/theme-forge-stellar-burst",
       "version": "0.7.0",
       "file": "knowledge-forge-ai-theme-forge-stellar-burst-0.7.0.tgz",
-      "bytes": 754781,
-      "sha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe"
+      "bytes": 756495,
+      "sha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d"
     },
     {
       "key": "raster",
@@ -62,6 +62,9 @@
     "dist/brand/raster-capability.js",
     "dist/diagnostics.js",
     "dist/digests.js",
+    "dist/illustration/area-resample.js",
+    "dist/illustration/derivative.js",
+    "dist/illustration/privacy.js",
     "dist/path-number.js",
     "dist/primitives.js",
     "dist/scene/canonical.js",

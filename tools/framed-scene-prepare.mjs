@@ -10,6 +10,7 @@ const INPUT_SCHEMA = "tfsb.nebular-framed-scene-input-v1";
 const PROVENANCE = "scene-input.json";
 const ADAPTER = "bin/scene-batch.js";
 const ENGINE = "bin/scene-engine.mjs";
+const WEBP_WORKER = "bin/scene-webp-worker.mjs";
 const RENDERER = "node_modules/@resvg/resvg-wasm/index_bg.wasm";
 const RENDERER_SHA256 = "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70";
 const CORE = "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/";
@@ -17,7 +18,7 @@ const SOURCE_PACKAGES = [
   CORE, "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/", "node_modules/@resvg/resvg-wasm/",
   "node_modules/@xmldom/xmldom/", "node_modules/fflate/", "node_modules/smol-toml/",
 ];
-const ROOT_MODULES = [ADAPTER, ENGINE, "package.json", CORE + "package.json", RENDERER];
+const ROOT_MODULES = [ADAPTER, ENGINE, WEBP_WORKER, "package.json", CORE + "package.json", RENDERER];
 const DIGEST = /^[a-f0-9]{64}$/u;
 const MAX_FILES = 256;
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;

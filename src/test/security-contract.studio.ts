@@ -279,6 +279,7 @@ describe("Studio package and authority isolation", () => {
       "studio_scene_save_apply",
       "studio_scene_export_plan",
       "studio_scene_export_apply",
+      "studio_scene_choose_webp_encoder",
       "studio_scene_bind_tokens",
       "studio_scene_brief_create",
       "studio_scene_packet_import",
@@ -429,8 +430,8 @@ describe("Studio package and authority isolation", () => {
     const nativeInventory = JSON.parse(await text("native-source-inventory.json")) as { files: string[] };
     // Current maintained native sources include appearance preferences and
     // paired-v2 DTO, authentication, controller, packet, and state regression modules,
-    // and contour suggestions.
-    expect(nativeInventory.files).toHaveLength(91);
+    // contour suggestions, and desktop WebP export.
+    expect(nativeInventory.files).toHaveLength(93);
     const rustFiles = await maintainedFiles(resolve(appRoot, "src-tauri/src"), [".rs"], nativeInventory.files);
     const newAppearanceProductionFiles = [
       "appearance_preferences/contract.rs",
@@ -573,10 +574,12 @@ describe("Studio package and authority isolation", () => {
       "release_smoke/io.rs",
       "release_smoke/mod.rs",
       "scene/suggestions.rs",
+      "scene/webp.rs",
       "sidecar/json_decoder.rs",
       "smoke_tests.rs",
       "state/app_theme.rs",
       "state/paired_v2_state_tests.rs",
+      "state/webp_encoder.rs",
       "theme_lab/smoke_selection.rs",
     ]);
 
@@ -584,8 +587,8 @@ describe("Studio package and authority isolation", () => {
     expect(removed).toEqual([]);
 
     expect(historicalSet.size).toBe(59);
-    expect(unifiedSet.size).toBe(91);
-    expect(added).toHaveLength(32);
+    expect(unifiedSet.size).toBe(93);
+    expect(added).toHaveLength(34);
   });
 
   it("keeps generated application output excluded from Git and root packaging", async () => {

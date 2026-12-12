@@ -44,6 +44,7 @@
     "allow-studio-scene-save-apply",
     "allow-studio-scene-export-plan",
     "allow-studio-scene-export-apply",
+    "allow-studio-scene-choose-webp-encoder",
     "allow-studio-scene-bind-tokens",
     "allow-studio-scene-brief-create",
     "allow-studio-scene-packet-import",

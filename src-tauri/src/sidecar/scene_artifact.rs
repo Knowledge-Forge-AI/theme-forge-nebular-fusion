@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -197,6 +197,31 @@ pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<SceneWireProto
         authenticate_file(&root.join(member.path), member.bytes, &member.sha256)?;
     }
     Ok(binding.wire_protocol)
+}
+
+/// The WebP helper in a verified framed Scene payload. Only the dense worker
+/// ships one; the stock payload reports the capability unavailable.
+pub(crate) fn authenticate_webp_worker(node: &Path, adapter: &Path) -> StudioResult<PathBuf> {
+    const MEMBER: &str = "bin/scene-webp-worker.mjs";
+    if !matches!(verify(node, adapter)?, SceneWireProtocol::DenseFrameV1) {
+        return Err(StudioCommandError::new(
+            StudioReasonCode::SidecarArtifactUnavailable,
+        ));
+    }
+    if !scene_binding()?
+        .files
+        .iter()
+        .any(|file| file.path == MEMBER)
+    {
+        return Err(StudioCommandError::new(
+            StudioReasonCode::SidecarArtifactUnavailable,
+        ));
+    }
+    let root = adapter
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(invalid)?;
+    Ok(root.join(MEMBER))
 }
 
 pub(crate) const THEME_ADAPTER_BYTES: &[u8] =

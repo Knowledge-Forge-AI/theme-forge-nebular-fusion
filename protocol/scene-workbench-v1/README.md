@@ -28,8 +28,9 @@ Native scene smoke, scene state/runner tests and bidirectional command-set equal
 | studio_scene_compile | SceneCompileRequest → SceneCompileResponse | owned scene + serialized runner | canonicalize + compile | engine | Expected; current evidence only |
 | studio_scene_save_plan | SceneSavePlanRequest → ScenePlanResponse | selected absent JSON destination | none | publication | Expected + destination identity; retained canonical bytes |
 | studio_scene_save_apply | SceneApplyRequest → ScenePublicationResponse | retained one-shot save plan | none | publication | Expected + plan + destination; publish and rebind source |
-| studio_scene_export_plan | SceneExportPlanRequest → ScenePlanResponse | selected absent SVG destination | none | publication | Expected + destination identity; retained current SVG |
-| studio_scene_export_apply | SceneApplyRequest → ScenePublicationResponse | retained one-shot SVG plan | none | publication | Expected + plan + destination; publish without marking saved |
+| studio_scene_export_plan | SceneExportPlanRequest → ScenePlanResponse | selected absent SVG or WebP destination | rasterize_svg, then the WebP helper with the found ImageMagick (WebP only) | publication | Expected + destination identity; retained current SVG, or WebP bytes bound to the export PNG |
+| studio_scene_export_apply | SceneApplyRequest → ScenePublicationResponse | retained one-shot SVG or WebP plan | none | publication | Expected + plan + destination folder identity; publish without marking saved |
+| studio_scene_choose_webp_encoder | none → SceneWebpEncoderStatus | user-picked `magick` executable | WebP helper inspect | none | Save the choice only when inspection passes; the path never reaches the page |
 | studio_scene_bind_tokens | SceneTokenBindRequest → SceneDraftResponse | selected HostState project + token snapshot | fixed status/token-page; explicit subsequent compile | token | Expected + host generation + page identity; explicit snapshot |
 | studio_scene_brief_create | SceneBriefRequest → ScenePacketResponse | scene exchange + draft | none | packet | Expected + packet identity; retain brief |
 | studio_scene_packet_import | ScenePacketImportRequest → ScenePacketResponse | native selected packet | none | packet | Expected + packet/linkage identities; retain without adoption |

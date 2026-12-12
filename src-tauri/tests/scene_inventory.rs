@@ -24,8 +24,9 @@ fn handlers_inventory_permissions_and_scene_bridge_agree() -> Result<(), Box<dyn
     assert_eq!(expected.len(), inventory.len(), "duplicate native command");
     assert_eq!(
         expected.len(),
-        55,
-        "unexplained change from the 54-command 0.8 inventory plus studio_scene_suggest_path_splits"
+        56,
+        "unexplained change from the 54-command 0.8 inventory plus studio_scene_suggest_path_splits \
+         and studio_scene_choose_webp_encoder"
     );
     for command in [
         "studio_app_theme_paired_packet_create_v2",

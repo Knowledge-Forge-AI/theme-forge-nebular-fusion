@@ -226,12 +226,23 @@ fn safe_remove_if_identity_matches(
 /// 6. Revalidates destination identity against stage file
 /// 7. Syncs parent directory and cleans up stage file (ownership-checked)
 pub fn publish_absent_only_bytes(path: &Path, bytes: &[u8]) -> StudioResult<usize> {
-    publish_with_hook(path, bytes, &mut |_, _, _| Ok(()))
+    publish_with_hook(path, bytes, None, &mut |_, _, _| Ok(()))
+}
+
+/// Publishes like `publish_absent_only_bytes`, and also refuses if the
+/// target's folder is no longer the one the plan recorded.
+pub(crate) fn publish_bound_absent_only_bytes(
+    path: &Path,
+    bytes: &[u8],
+    identity: (u64, u64),
+) -> StudioResult<usize> {
+    publish_with_hook(path, bytes, Some(identity), &mut |_, _, _| Ok(()))
 }
 
 fn publish_with_hook(
     path: &Path,
     bytes: &[u8],
+    expected_parent: Option<(u64, u64)>,
     hook: &mut dyn FnMut(&str, &Path, &Path) -> StudioResult<()>,
 ) -> StudioResult<usize> {
     let parent = path
@@ -241,6 +252,9 @@ fn publish_with_hook(
         .map_err(|_| StudioCommandError::new(StudioReasonCode::SelectionRejected))?;
     if !parent_before.is_dir() {
         return rejected();
+    }
+    if expected_parent.is_some_and(|identity| directory_identity(&parent_before) != identity) {
+        return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
     }
 
     // Destination must be absent
@@ -364,6 +378,27 @@ fn publish_with_hook(
 mod fault_tests {
     use super::*;
     #[test]
+    fn bound_publication_refuses_a_replaced_parent_before_staging()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("scene-io-bound-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let parent = root.join("parent");
+        fs::create_dir(&parent)?;
+        let target = parent.join("scene.webp");
+        let identity = get_parent_identity(&target)?;
+        fs::rename(&parent, root.join("previous"))?;
+        fs::create_dir(&parent)?;
+        let result = publish_bound_absent_only_bytes(&target, b"fixture", identity);
+        let empty = fs::read_dir(&parent)?.next().is_none();
+        fs::remove_dir_all(&root)?;
+        assert!(
+            matches!(result, Err(error) if error.reason_code() == StudioReasonCode::PlanInvalid)
+        );
+        assert!(empty);
+        Ok(())
+    }
+
+    #[test]
     fn publication_faults_preserve_concurrent_targets_and_owned_cleanup()
     -> Result<(), Box<dyn std::error::Error>> {
         for fault in [
@@ -385,6 +420,7 @@ mod fault_tests {
             let result = publish_with_hook(
                 &target,
                 b"safe compiled bytes",
+                None,
                 &mut |stage, _, destination| {
                     if stage == fault {
                         return Err(StudioCommandError::new(StudioReasonCode::DomainFailed));

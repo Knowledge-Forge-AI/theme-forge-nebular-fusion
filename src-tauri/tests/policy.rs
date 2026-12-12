@@ -192,6 +192,10 @@ fn scan_production(root: &Path) -> io::Result<()> {
                 Path::new("src/appearance_preferences/storage.rs"),
                 Path::new("src/state/app_theme.rs"),
                 Path::new("src/state/theme_lab.rs"),
+                // WebP encoder choice owner: reads and atomically replaces one bounded
+                // settings file in the app config folder, and resolves the user's ImageMagick
+                // path; it has no process authority (the runner spawns the helper).
+                Path::new("src/state/webp_encoder.rs"),
                 // Release smoke filesystem owner: validates the harness smoke directory, resolves
                 // compiled-in selections inside it and creates the receipt exclusively (CI9).
                 Path::new("src/release_smoke/io.rs"),
@@ -400,7 +404,7 @@ fn scene_runner_test_fields_do_not_truncate_production_scan() -> io::Result<()> 
 fn single_maintained_native_source_inventory_is_exact_and_complete() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let inventory_files = load_maintained_source_inventory(root)?;
-    assert_eq!(inventory_files.len(), 91);
+    assert_eq!(inventory_files.len(), 93);
     let files = maintained_rust_files(root)?;
     for expected in &inventory_files {
         let expected_path = root.join("src").join(expected);
