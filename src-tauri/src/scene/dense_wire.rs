@@ -165,9 +165,7 @@ pub(super) fn encode(
     split_path: Option<&ScenePathPartition>,
 ) -> Result<Vec<u8>, &'static str> {
     let (body, limit) = match (action, svg, scene, split_path) {
-        ("import_svg", Some(svg), None, None) => {
-            (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES)
-        }
+        ("import_svg", Some(svg), None, None) => (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES),
         ("compile" | "canonicalize", None, Some(scene), None)
         | ("split_path", None, Some(scene), Some(_)) => (
             serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?,
@@ -301,7 +299,14 @@ mod tests {
         let scene = VectorScene::default();
         let partition: ScenePathPartition =
             serde_json::from_value(json!({"id": "compound", "newId": "left", "cutX": 15}))?;
-        let frame = encode("split_path", None, Some(&scene), None, Some(false), Some(&partition))?;
+        let frame = encode(
+            "split_path",
+            None,
+            Some(&scene),
+            None,
+            Some(false),
+            Some(&partition),
+        )?;
         let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
         let header: Value = serde_json::from_slice(&frame[4..4 + header_len])?;
         assert_eq!(header["action"], "split_path");
@@ -310,7 +315,10 @@ mod tests {
             header["splitPath"],
             json!({"id": "compound", "newId": "left", "cutX": 15})
         );
-        assert_eq!(&frame[4 + header_len..], serde_json::to_vec(&scene)?.as_slice());
+        assert_eq!(
+            &frame[4 + header_len..],
+            serde_json::to_vec(&scene)?.as_slice()
+        );
         // A cut belongs only to a split, and a split needs a cut.
         assert_eq!(
             encode("compile", None, Some(&scene), None, None, Some(&partition)).err(),

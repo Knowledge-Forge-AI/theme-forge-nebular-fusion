@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type {
   Artboard,
   ElementType,
+  GroupElement,
   LayoutDirective,
   SceneAccessibility,
   SceneDefinitions,
@@ -425,14 +426,19 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     }
   };
 
-  // A split is bound to the draft the user saw when choosing the cut.
-  const applySplitPath = (operation: SceneEditOperation): Promise<boolean> => {
+  // A split or group edit is bound to the draft the user saw when making it.
+  const applyGroupOperation = (operation: SceneEditOperation): Promise<boolean> => {
     const expected = editQueueRef.current?.getExpected();
     if (!expected || expected.sessionId !== sessionId
         || expected.revision !== revision || expected.draftInputDigest !== draftInputDigest) {
       return Promise.resolve(false);
     }
     return applyEditOperations([operation], expected);
+  };
+
+  const handleReplaceGroup = (replacement: GroupElement): Promise<boolean> => {
+    if (!replacement.id) return Promise.resolve(false);
+    return applyGroupOperation({ type: "updateElement", id: replacement.id, element: replacement });
   };
 
   // Layer Operations
@@ -1053,7 +1059,9 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
                 <ShapeInspector
                   element={selectedElement}
                   onChange={handleUpdateElement}
-                  onSplitPath={scene.profile === "illustration" && !scene.layout?.length ? applySplitPath : undefined}
+                  onReplaceGroup={handleReplaceGroup}
+                  onEditChildGroup={applyGroupOperation}
+                  onSplitPath={scene.profile === "illustration" && !scene.layout?.length ? applyGroupOperation : undefined}
                   definitions={scene.definitions}
                   onUpdateDefinitions={handleUpdateDefinitions}
                 />

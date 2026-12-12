@@ -2,9 +2,12 @@ import React from "react";
 import type {
   ArrowheadType,
   CardinalAnchor,
+  ChildGroupOperation,
   ConnectorEndpoint,
   ConnectorRouting,
+  GroupElement,
   LabelElement,
+  PathElement,
   Presentation,
   SceneDefinitions,
   SceneElement,
@@ -13,16 +16,269 @@ import type {
 } from "../types";
 import { PresentationEditor } from "./PresentationEditor";
 import { TransformEditor } from "./TransformEditor";
+import { validateSceneElement } from "../vector-graphics-bridge";
 
 export interface ShapeInspectorProps {
   element: SceneElement | null;
   onChange: (updated: SceneElement) => void;
+  /** Group editors appear only when both of these are given. */
+  onReplaceGroup?: ((replacement: GroupElement) => Promise<boolean>) | undefined;
+  onEditChildGroup?: ((operation: ChildGroupOperation) => Promise<boolean>) | undefined;
   /** Resolves false when Studio refuses the cut; the form then keeps its inputs. */
   onSplitPath?: ((operation: SplitPathOperation) => Promise<boolean>) | undefined;
   definitions?: SceneDefinitions | undefined;
   onUpdateDefinitions?: ((definitions: SceneDefinitions) => void) | undefined;
 }
 
+function namedPaths(elements: readonly SceneElement[]): (PathElement & { id: string })[] {
+  return elements.flatMap(element => {
+    if (element.type === "group") return namedPaths(element.children);
+    return element.type === "path" && element.id ? [{ ...element, id: element.id }] : [];
+  });
+}
+
+function replacePath(elements: readonly SceneElement[], id: string, d: string): SceneElement[] {
+  return elements.map(element => {
+    if (element.type === "group") return { ...element, children: replacePath(element.children, id, d) };
+    return element.type === "path" && element.id === id ? { ...element, d } : element;
+  });
+}
+
+function GroupPathEditor({
+  group,
+  onApply,
+}: {
+  group: GroupElement;
+  onApply: (replacement: GroupElement) => Promise<boolean>;
+}) {
+  const fieldsId = React.useId();
+  const [selectedId, setSelectedId] = React.useState("");
+  const [draft, setDraft] = React.useState<{ id: string; original: string; value: string } | null>(null);
+  const [applyFailed, setApplyFailed] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const paths = namedPaths(group.children);
+  if (!group.id || (paths.length === 0 && !draft)) return null;
+
+  const path = paths.find(candidate => candidate.id === selectedId);
+  const value = draft?.value ?? path?.d ?? "";
+  const stale = draft !== null && (draft.id !== path?.id || draft.original !== path?.d);
+  const canApply = path !== undefined && !stale && value.trim().length > 0 && value !== path.d;
+
+  function resetDraft() {
+    setDraft(null);
+    setApplyFailed(false);
+  }
+
+  async function apply() {
+    if (!path || !canApply || saving) return;
+    setSaving(true);
+    setApplyFailed(false);
+    try {
+      const replacement = { ...group, children: replacePath(group.children, path.id, value) };
+      if (await onApply(replacement)) setDraft(null);
+      else setApplyFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <fieldset className="inspector-group" disabled={saving}>
+      <legend className="inspector-legend">Paths in group</legend>
+      <div className="inspector-row">
+        <label htmlFor={`${fieldsId}-select`}>Group path</label>
+        <select id={`${fieldsId}-select`} value={path?.id ?? ""} onChange={event => {
+          setSelectedId(event.target.value);
+          resetDraft();
+        }}>
+          <option value="">Select a path</option>
+          {paths.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.id}</option>)}
+        </select>
+      </div>
+      {(path || draft) && (
+        <>
+          <div className="inspector-row">
+            <label htmlFor={`${fieldsId}-data`}>Group path data</label>
+            <textarea id={`${fieldsId}-data`} rows={4} value={value} readOnly={stale} onChange={event => {
+              if (!path || stale) return;
+              const next = event.target.value;
+              setDraft(next === path.d ? null : { id: path.id, original: path.d, value: next });
+              setApplyFailed(false);
+            }} />
+          </div>
+          {stale && <p role="status">The path changed. Reload its data before applying another edit.</p>}
+          {applyFailed && <p role="alert">Studio could not apply the path. Your draft is still here.</p>}
+          <button type="button" disabled={!canApply} className="toolbar-btn" onClick={() => void apply()}>
+            Apply path edit
+          </button>
+          {stale && <button type="button" className="toolbar-btn" onClick={resetDraft}>Reload path data</button>}
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+function GroupJsonEditor({
+  group,
+  onApply,
+}: {
+  group: GroupElement;
+  onApply: (replacement: GroupElement) => Promise<boolean>;
+}) {
+  const fieldId = React.useId();
+  const [draft, setDraft] = React.useState<{ source: string; text: string } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const isOpen = draft !== null;
+  const currentSource = React.useMemo(() => isOpen ? JSON.stringify(group, null, 2) : null, [group, isOpen]);
+
+  function loadGroup() {
+    const source = JSON.stringify(group, null, 2);
+    setDraft({ source, text: source });
+    setError(null);
+  }
+
+  if (!draft) {
+    return <button type="button" className="toolbar-btn" onClick={loadGroup}>Edit group JSON</button>;
+  }
+
+  const stale = draft.source !== currentSource;
+  const canApply = !stale && draft.text.trim().length > 0 && draft.text !== draft.source;
+
+  async function apply() {
+    if (!draft || !canApply || saving) return;
+    let replacement: SceneElement;
+    try {
+      replacement = validateSceneElement(JSON.parse(draft.text));
+    } catch {
+      setError("Enter valid JSON for a scene group.");
+      return;
+    }
+    if (replacement.type !== "group" || replacement.id !== group.id || replacement.children.length === 0) {
+      setError("Keep the selected group’s ID and include at least one child.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      if (await onApply(replacement)) setDraft(null);
+      else setError("Studio could not apply the group. Your draft is still here.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <fieldset className="inspector-group" disabled={saving}>
+      <legend className="inspector-legend">Edit entire group</legend>
+      <div className="inspector-row">
+        <label htmlFor={fieldId}>Group JSON</label>
+        <textarea id={fieldId} rows={10} value={draft.text} onChange={event => {
+          setDraft({ source: draft.source, text: event.target.value });
+          setError(null);
+        }} />
+      </div>
+      {stale && <p role="status">The group changed. Reload its JSON before applying another edit.</p>}
+      {error && <p role="alert">{error}</p>}
+      <button type="button" className="toolbar-btn" disabled={!canApply} onClick={() => void apply()}>
+        Apply group edit
+      </button>
+      {stale && <button type="button" className="toolbar-btn" onClick={loadGroup}>Reload group JSON</button>}
+      <button type="button" className="toolbar-btn" onClick={() => setDraft(null)}>Cancel group edit</button>
+    </fieldset>
+  );
+}
+
+function ChildGroupEditor({ group, parentGroupId, onEdit }: {
+  group: GroupElement;
+  parentGroupId: string;
+  onEdit: (operation: ChildGroupOperation) => Promise<boolean>;
+}) {
+  const fieldId = React.useId();
+  const [draft, setDraft] = React.useState<{ parent: GroupElement; text: string } | null>(null);
+  const [selectedId, setSelectedId] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const stale = draft !== null && draft.parent !== group;
+  const childGroups = group.children.filter(child => child.type === "group" && child.id);
+  const selected = childGroups.some(child => child.id === selectedId);
+
+  async function apply(operation: ChildGroupOperation) {
+    setSaving(true);
+    setError(null);
+    try {
+      if (await onEdit(operation)) {
+        setDraft(null);
+        setSelectedId("");
+      } else {
+        setError("Studio could not apply the child group edit. Your draft is still here.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function append() {
+    if (!draft || stale || saving) return;
+    try {
+      if (new TextEncoder().encode(draft.text).byteLength > 1024 * 1024) {
+        setError("Child group JSON exceeds the 1 MiB edit limit.");
+        return;
+      }
+      const child = validateSceneElement(JSON.parse(draft.text));
+      if (child.type !== "group" || !child.id || child.children.length === 0) {
+        setError("Enter a named group with at least one child.");
+        return;
+      }
+      void apply({ type: "appendChildGroup", parentGroupId, group: child });
+    } catch {
+      setError("Enter valid JSON for a child group.");
+    }
+  }
+
+  return (
+    <fieldset className="inspector-group" disabled={saving}>
+      <legend className="inspector-legend">Child groups</legend>
+      {draft ? <>
+        <label htmlFor={fieldId}>Child group JSON</label>
+        <textarea id={fieldId} rows={6} value={draft.text} onChange={event => {
+          setDraft({ ...draft, text: event.target.value });
+          setError(null);
+        }} />
+        {stale && <>
+          <p role="status">The parent group changed. Review the draft before applying it.</p>
+          <button type="button" className="toolbar-btn" onClick={() => setDraft({ ...draft, parent: group })}>
+            Review against current group
+          </button>
+        </>}
+        <button type="button" className="toolbar-btn" disabled={stale || !draft.text.trim()} onClick={append}>
+          Append child group
+        </button>
+        <button type="button" className="toolbar-btn" onClick={() => { setDraft(null); setError(null); }}>
+          Cancel child group edit
+        </button>
+      </> : <>
+        <button type="button" className="toolbar-btn" onClick={() => {
+          setDraft({ parent: group, text: "" });
+          setError(null);
+        }}>Add child group</button>
+        {childGroups.length > 0 && group.children.length > 1 && <>
+          <label htmlFor={`${fieldId}-remove`}>Child group to remove</label>
+          <select id={`${fieldId}-remove`} value={selected ? selectedId : ""} onChange={event => setSelectedId(event.target.value)}>
+            <option value="">Select a child group</option>
+            {childGroups.map(child => <option key={child.id} value={child.id}>{child.id}</option>)}
+          </select>
+          <button type="button" className="toolbar-btn" disabled={!selected || saving} onClick={() =>
+            void apply({ type: "removeChildGroup", parentGroupId, groupId: selectedId })}>
+            Remove child group
+          </button>
+        </>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+    </fieldset>
+  );
+}
 function PathPartitionEditor({ pathId, onApply }: {
   pathId: string;
   onApply: (request: SplitPathOperation) => Promise<boolean>;
@@ -82,6 +338,8 @@ function PathPartitionEditor({ pathId, onApply }: {
 export function ShapeInspector({
   element,
   onChange,
+  onReplaceGroup,
+  onEditChildGroup,
   onSplitPath,
   definitions,
   onUpdateDefinitions,
@@ -510,6 +768,14 @@ export function ShapeInspector({
             </button>
           </div>
         </fieldset>
+      )}
+
+      {element.type === "group" && onReplaceGroup && onEditChildGroup && (
+        <>
+          <GroupPathEditor key={`paths:${element.id}`} group={element} onApply={onReplaceGroup} />
+          {element.id && <GroupJsonEditor key={`json:${element.id}`} group={element} onApply={onReplaceGroup} />}
+          {element.id && <ChildGroupEditor key={`children:${element.id}`} group={element} parentGroupId={element.id} onEdit={onEditChildGroup} />}
+        </>
       )}
 
       {/* 9. Use */}

@@ -750,6 +750,14 @@ pub enum SceneEditOperation {
         id: String,
         element: SceneElement,
     },
+    AppendChildGroup {
+        parent_group_id: String,
+        group: SceneElement,
+    },
+    RemoveChildGroup {
+        parent_group_id: String,
+        group_id: String,
+    },
     RemoveElement {
         id: String,
     },
