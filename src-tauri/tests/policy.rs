@@ -400,7 +400,7 @@ fn scene_runner_test_fields_do_not_truncate_production_scan() -> io::Result<()> 
 fn single_maintained_native_source_inventory_is_exact_and_complete() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let inventory_files = load_maintained_source_inventory(root)?;
-    assert_eq!(inventory_files.len(), 90);
+    assert_eq!(inventory_files.len(), 91);
     let files = maintained_rust_files(root)?;
     for expected in &inventory_files {
         let expected_path = root.join("src").join(expected);
