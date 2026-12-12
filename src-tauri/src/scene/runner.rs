@@ -403,6 +403,18 @@ impl SceneRunner {
                 StudioReasonCode::SidecarArtifactUnavailable,
             ));
         }
+        // Suggestions are advisory: refuse before any other check when an edit
+        // is running or waiting. `run_batch` checks again under its own lock.
+        {
+            let state = self
+                .controller
+                .execution_state
+                .lock()
+                .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarCrashed))?;
+            if state.is_active || state.pending_ticket.is_some() {
+                return Err(StudioCommandError::new(StudioReasonCode::RequestBusy));
+            }
+        }
         // The stock worker has no contour actions.
         if !matches!(
             scene_artifact::verify(&self.node_binary, &self.scene_adapter)?,
@@ -988,16 +1000,9 @@ mod boundary_tests {
 
     #[test]
     fn contour_suggestions_do_not_replace_pending_work() -> Result<(), Box<dyn std::error::Error>> {
+        // The queue is checked before the worker, so this holds with any
+        // prepared payload, or none.
         let runner = prepared_runner();
-        // As in real_authenticated_compile_import_and_timeout_reap: without a
-        // verifiable prepared payload the worker reports itself unavailable.
-        if !runner.is_available() {
-            let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
-            assert!(
-                matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable)
-            );
-            return Ok(());
-        }
         {
             let mut queue = runner
                 .controller
