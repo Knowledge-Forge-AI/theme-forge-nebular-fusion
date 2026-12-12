@@ -20,14 +20,15 @@ import { MockVectorGraphicsBridge, createDefaultScene } from "../mock-bridge";
 import type { SceneDraftResponse } from "../types";
 
 describe("Vector Graphics Bridge & Protocol Validation", () => {
-  describe("18 Fixed Native Commands Inventory", () => {
-    it("has all 18 commands with exact studio_scene_* names", () => {
+  describe("19 Fixed Native Commands Inventory", () => {
+    it("has all 19 commands with exact studio_scene_* names", () => {
       expect(SCENE_COMMANDS.new).toBe("studio_scene_new");
       expect(SCENE_COMMANDS.status).toBe("studio_scene_status");
       expect(SCENE_COMMANDS.dispose).toBe("studio_scene_dispose");
       expect(SCENE_COMMANDS.open).toBe("studio_scene_open");
       expect(SCENE_COMMANDS.importSvg).toBe("studio_scene_import_svg");
       expect(SCENE_COMMANDS.edit).toBe("studio_scene_edit");
+      expect(SCENE_COMMANDS.suggestPathSplits).toBe("studio_scene_suggest_path_splits");
       expect(SCENE_COMMANDS.compile).toBe("studio_scene_compile");
       expect(SCENE_COMMANDS.savePlan).toBe("studio_scene_save_plan");
       expect(SCENE_COMMANDS.saveApply).toBe("studio_scene_save_apply");
@@ -40,7 +41,7 @@ describe("Vector Graphics Bridge & Protocol Validation", () => {
       expect(SCENE_COMMANDS.reviewCreate).toBe("studio_scene_review_create");
       expect(SCENE_COMMANDS.candidateVerify).toBe("studio_scene_candidate_verify");
       expect(SCENE_COMMANDS.candidateAdopt).toBe("studio_scene_candidate_adopt");
-      expect(Object.keys(SCENE_COMMANDS)).toHaveLength(18);
+      expect(Object.keys(SCENE_COMMANDS)).toHaveLength(19);
     });
   });
 

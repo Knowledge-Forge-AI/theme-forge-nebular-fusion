@@ -1,8 +1,8 @@
 # Porting maintained Studio features to public Nebular
 
 Status: draft, December 11, 2026. The encoder is decided (see below).
-Steps 1 and 2, contour splitting and group editing, are ported (see Port
-order).
+Steps 1 to 3, contour splitting, group editing and contour cut suggestions,
+are ported (see Port order).
 
 ## Context
 
@@ -103,14 +103,17 @@ For the SVG-first illustration roadmap, in this order, each a PR into
    worker, and send only the child, so a dense traced group no longer has to
    fit in one 1 MiB edit request. Proof: the three group workbench tests and
    the host's dense child-edit test.
-3. **Contour cut suggestions.** The 23-path change, minus
-   `tools/scene-dense-batch.js` (already covered by the committed engine) and
-   with the six text conflicts resolved against the ported splitting. The
-   framed adapter must also admit `suggest_path_splits` and carry its
-   `suggestions` reply, so the closure is rebuilt again. Proof:
-   the 119 integrated frontend cases from the maintained run, the native
-   decoder tests, and Cloe's 16 of 75 vertical and 16 of 87 horizontal
-   suggestions.
+3. **Contour cut suggestions** (done). The request travels over the framed
+   protocol (`suggestPathId` in the header, the scene as the body); the
+   worker answers with the engine's compact JSON reply, capped at 8 KiB, so
+   the maintained Rust validator in `scene/suggestions.rs` is unchanged. A
+   suggestion never queues behind or displaces an edit. The framed adapter
+   answers a refused request in the requested action's reply form, and the
+   closure was rebuilt again (only `bin/scene-batch.js` changed). The runner
+   now shares one batch queue between both reply forms. Proof: the
+   vector-graphics suite (104 tests), the native decoder and runner tests,
+   a framed suggestion test against the real Burst engine, and Cloe's
+   `trace-detail-1139` suggestions through the Nix-built app (see the PR).
 4. **Desktop WebP export** with a user-installed ImageMagick. Proof: the Hikari and
    Rei Ai exports matching the CLI byte for byte (183,954 and 300,988 bytes),
    with the pinned Nix ImageMagick, and a clear message when none is found.

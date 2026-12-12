@@ -214,6 +214,13 @@ pub struct SceneEditRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneSuggestPathRequest {
+    pub expected: SceneExpected,
+    pub path_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneCompileRequest {
     pub expected: SceneExpected,
     #[serde(skip_serializing_if = "Option::is_none")]

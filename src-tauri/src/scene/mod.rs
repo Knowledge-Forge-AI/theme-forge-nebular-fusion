@@ -5,6 +5,7 @@ mod preview;
 pub mod protocol_dto;
 pub mod runner;
 pub mod session;
+pub mod suggestions;
 pub mod types;
 
 #[cfg(test)]

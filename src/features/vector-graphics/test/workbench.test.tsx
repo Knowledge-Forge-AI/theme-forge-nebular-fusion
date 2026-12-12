@@ -52,6 +52,42 @@ describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
     expect(screen.getByText(/Elements: 3/)).toBeTruthy();
   });
 
+  it("requests suggestions for the selected revision without submitting an edit", async () => {
+    const suggestPathSplits = vi.fn().mockResolvedValue({
+      pathId: "compound",
+      vertical: { available: 1, candidates: [{ coordinate: 14, range: [10, 19], beforeContours: 1, afterContours: 1 }] },
+      horizontal: { available: 0, candidates: [] },
+    });
+    const bridge = Object.assign(new MockVectorGraphicsBridge(), { suggestPathSplits });
+    bridge.scene = {
+      ...bridge.scene,
+      profile: "illustration",
+      elements: [{
+        type: "path", id: "compound", d: "M0 0H9V10H0Z M20 0H29V10H20Z",
+        presentation: { fill: { type: "solid", color: "#101010" } },
+      }],
+    };
+    const getStatus = bridge.getStatus.bind(bridge);
+    vi.spyOn(bridge, "getStatus").mockImplementation(async request => ({
+      ...await getStatus(request), scene: bridge.scene,
+    }));
+    render(<VectorGraphicsLab bridge={bridge} />);
+    await screen.findByTestId("inert-blob-img");
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByRole("option", { name: /compound/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Find cut suggestions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use cut 14" }));
+    expect(suggestPathSplits).toHaveBeenCalledWith({
+      pathId: "compound",
+      expected: expect.objectContaining({
+        sessionId: bridge.sessionId, revision: bridge.revision, draftInputDigest: bridge.draftInputDigest,
+      }),
+    });
+    expect((screen.getByLabelText("Vertical cut (x)") as HTMLInputElement).value).toBe("14");
+    expect(bridge.calls.some(call => call.command === "editScene")).toBe(false);
+  });
+
   it("adopts a validated PNG preview from SVG import without recompiling the draft", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const bridge = new MockVectorGraphicsBridge();

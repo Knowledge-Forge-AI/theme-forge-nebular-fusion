@@ -22,6 +22,9 @@ import type {
   SceneDisposeResponse,
   SceneDraftResponse,
   SceneEditRequest,
+  SceneCutAxis,
+  ScenePathSuggestions,
+  SceneSuggestPathRequest,
   SceneElement,
   SceneError,
   SceneExpected,
@@ -63,6 +66,7 @@ export const SCENE_COMMANDS = {
   open: "studio_scene_open",
   importSvg: "studio_scene_import_svg",
   edit: "studio_scene_edit",
+  suggestPathSplits: "studio_scene_suggest_path_splits",
   compile: "studio_scene_compile",
   savePlan: "studio_scene_save_plan",
   saveApply: "studio_scene_save_apply",
@@ -121,6 +125,41 @@ export function expectString(value: unknown, name: string, maxLength = 65536): s
     throw new VectorGraphicsValidationError(`String length exceeds ceiling of ${maxLength} for ${name}`);
   }
   return value;
+}
+
+function validateCutAxis(value: unknown): SceneCutAxis {
+  const object = expectClosedObject(value, ["available", "candidates"], "cut suggestions");
+  const available = expectNonNegativeInteger(object.available, "available cut suggestions");
+  const entries = object.candidates;
+  if (!Number.isSafeInteger(available) || !Array.isArray(entries) || entries.length !== Math.min(available, 16)) {
+    throw new VectorGraphicsValidationError("Invalid cut suggestion count");
+  }
+  const candidates = entries.map((entry: unknown) => {
+    const candidate = expectClosedObject(entry, ["coordinate", "range", "beforeContours", "afterContours"], "cut suggestion");
+    const coordinate = expectNumber(candidate.coordinate, "cut coordinate");
+    if (!Array.isArray(candidate.range) || candidate.range.length !== 2) {
+      throw new VectorGraphicsValidationError("Invalid cut range");
+    }
+    const start = expectNumber(candidate.range[0], "cut range start");
+    const end = expectNumber(candidate.range[1], "cut range end");
+    const beforeContours = expectNonNegativeInteger(candidate.beforeContours, "before contours");
+    const afterContours = expectNonNegativeInteger(candidate.afterContours, "after contours");
+    if (![coordinate, start, end, beforeContours, afterContours].every(Number.isSafeInteger)
+        || start > end || beforeContours === 0 || afterContours === 0
+        || BigInt(coordinate) !== BigInt(start) + (BigInt(end) - BigInt(start)) / 2n) {
+      throw new VectorGraphicsValidationError("Invalid cut suggestion");
+    }
+    return { coordinate, range: [start, end] as const, beforeContours, afterContours };
+  });
+  return { available, candidates };
+}
+
+function validatePathSuggestions(value: unknown, pathId: string): ScenePathSuggestions {
+  const object = expectClosedObject(value, ["pathId", "vertical", "horizontal"], "path suggestions");
+  if (expectString(object.pathId, "suggested path ID", 128) !== pathId) {
+    throw new VectorGraphicsValidationError("Cut suggestions target a different path");
+  }
+  return { pathId, vertical: validateCutAxis(object.vertical), horizontal: validateCutAxis(object.horizontal) };
 }
 
 export function expectNumber(value: unknown, name: string): number {
@@ -1161,6 +1200,12 @@ export class TauriVectorGraphicsBridge implements VectorGraphicsBridge {
     boundSceneRequest(request);
     const raw = await invoke(SCENE_COMMANDS.edit, { request });
     return validateDraftResponse(raw);
+  }
+
+  async suggestPathSplits(request: SceneSuggestPathRequest): Promise<ScenePathSuggestions> {
+    boundSceneRequest(request);
+    const raw = await invoke(SCENE_COMMANDS.suggestPathSplits, { request });
+    return validatePathSuggestions(raw, request.pathId);
   }
 
   async compileScene(request: SceneCompileRequest): Promise<SceneCompileResponse> {

@@ -1,8 +1,8 @@
 {
   "schema": "nebular-dense-scene-closure-v1",
   "archive": {
-    "bytes": 1397029,
-    "sha256": "da7261553c749b66973e93274198e696bddcbc9b672e435330c992609fa78d70"
+    "bytes": 1397262,
+    "sha256": "52da7b21bfb206d374ae80fc91e9fbae79992b9c1cae0bd788d68bca5629e10d"
   },
   "coreArchiveSha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe",
   "inputs": [
@@ -50,12 +50,12 @@
     }
   ],
   "fileCount": 98,
-  "bytes": 4458640,
+  "bytes": 4459665,
   "files": [
     {
       "path": "bin/scene-batch.js",
-      "bytes": 5263,
-      "sha256": "12912f4172eb1e76519b5b4c7c921fd6eae72cd17e9d502bd3bf3c685fb07fde"
+      "bytes": 6288,
+      "sha256": "03c40370c50297148f1fe03712aee776a2318360b0b7e98eb50ffcb37cd0d033"
     },
     {
       "path": "bin/scene-engine.mjs",

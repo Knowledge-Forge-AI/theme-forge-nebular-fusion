@@ -514,6 +514,29 @@ export interface SceneImportResponse {
   readonly error?: SceneError | undefined;
 }
 
+export interface SceneSuggestPathRequest {
+  readonly expected: SceneExpected;
+  readonly pathId: string;
+}
+
+export interface SceneCutCandidate {
+  readonly coordinate: number;
+  readonly range: readonly [number, number];
+  readonly beforeContours: number;
+  readonly afterContours: number;
+}
+
+export interface SceneCutAxis {
+  readonly available: number;
+  readonly candidates: readonly SceneCutCandidate[];
+}
+
+export interface ScenePathSuggestions {
+  readonly pathId: string;
+  readonly vertical: SceneCutAxis;
+  readonly horizontal: SceneCutAxis;
+}
+
 // 6. studio_scene_edit
 export interface SceneEditRequest {
   readonly expected: SceneExpected;
@@ -666,6 +689,7 @@ export interface VectorGraphicsBridge {
   openScene(request?: SceneOpenRequest): Promise<SceneSelectionResponse>;
   importSvg(request?: SceneImportSvgRequest): Promise<SceneImportResponse>;
   editScene(request: SceneEditRequest): Promise<SceneDraftResponse>;
+  suggestPathSplits?(request: SceneSuggestPathRequest): Promise<ScenePathSuggestions>;
   compileScene(request: SceneCompileRequest): Promise<SceneCompileResponse>;
   savePlan(request: SceneSavePlanRequest): Promise<ScenePlanResponse>;
   saveApply(request: SceneApplyRequest): Promise<ScenePublicationResponse>;

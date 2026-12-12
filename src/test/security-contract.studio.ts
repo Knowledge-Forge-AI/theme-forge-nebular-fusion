@@ -273,6 +273,7 @@ describe("Studio package and authority isolation", () => {
       "studio_scene_open",
       "studio_scene_import_svg",
       "studio_scene_edit",
+      "studio_scene_suggest_path_splits",
       "studio_scene_compile",
       "studio_scene_save_plan",
       "studio_scene_save_apply",
@@ -427,8 +428,9 @@ describe("Studio package and authority isolation", () => {
     ]);
     const nativeInventory = JSON.parse(await text("native-source-inventory.json")) as { files: string[] };
     // Current maintained native sources include appearance preferences and
-    // paired-v2 DTO, authentication, controller, packet, and state regression modules.
-    expect(nativeInventory.files).toHaveLength(90);
+    // paired-v2 DTO, authentication, controller, packet, and state regression modules,
+    // and contour suggestions.
+    expect(nativeInventory.files).toHaveLength(91);
     const rustFiles = await maintainedFiles(resolve(appRoot, "src-tauri/src"), [".rs"], nativeInventory.files);
     const newAppearanceProductionFiles = [
       "appearance_preferences/contract.rs",
@@ -570,6 +572,7 @@ describe("Studio package and authority isolation", () => {
       "platform/resource_root.rs",
       "release_smoke/io.rs",
       "release_smoke/mod.rs",
+      "scene/suggestions.rs",
       "sidecar/json_decoder.rs",
       "smoke_tests.rs",
       "state/app_theme.rs",
@@ -581,8 +584,8 @@ describe("Studio package and authority isolation", () => {
     expect(removed).toEqual([]);
 
     expect(historicalSet.size).toBe(59);
-    expect(unifiedSet.size).toBe(90);
-    expect(added).toHaveLength(31);
+    expect(unifiedSet.size).toBe(91);
+    expect(added).toHaveLength(32);
   });
 
   it("keeps generated application output excluded from Git and root packaging", async () => {
