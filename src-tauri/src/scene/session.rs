@@ -399,6 +399,9 @@ impl SceneSession {
             .any(|operation| matches!(operation, SceneEditOperation::ReplaceScene { .. }));
         for op in operations {
             match op {
+                SceneEditOperation::SplitPath(_) => {
+                    return Err(StudioCommandError::new(StudioReasonCode::ProtocolInvalid));
+                }
                 SceneEditOperation::SetArtboard { artboard } => {
                     tentative.artboard = artboard;
                 }
@@ -472,6 +475,20 @@ impl SceneSession {
             }
         }
 
+        self.commit_scene_edit(tentative, replace_scene)
+    }
+
+    /// Commits a validated edit as the next revision. A replaced scene drops
+    /// the compact-path flag; edits that keep the scene, including a worker
+    /// split, keep it.
+    pub(crate) fn commit_scene_edit(
+        &mut self,
+        tentative: VectorScene,
+        replace_scene: bool,
+    ) -> StudioResult<()> {
+        if self.disposed {
+            return Err(StudioCommandError::new(StudioReasonCode::ContextStale));
+        }
         let bytes = serde_json::to_vec(&tentative)
             .map_err(|_| StudioCommandError::new(StudioReasonCode::ProtocolInvalid))?;
         if bytes.len() > 8 * 1024 * 1024 {

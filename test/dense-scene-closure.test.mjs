@@ -149,6 +149,37 @@ describe("dense Scene adapter", () => {
     expect(canonical.canonical).toBe(scene);
   });
 
+  it("splits a path at a gap between contours and refuses a cut through one", async () => {
+    const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
+    const compound = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16" viewBox="0 0 32 16">'
+      + '<path id="compound" d="M0 0H9V10H0Z M20 0H29V10H20Z" fill="#101010"/></svg>';
+    const imported = run(input.root, request(input.root, "import_svg", compound));
+    expect(imported.header.valid).toBe(true);
+    const scene = imported.canonical;
+
+    const split = run(input.root, request(input.root, "split_path", scene, {
+      compactPaths: false, splitPath: { id: "compound", newId: "left", cutX: 15 },
+    }));
+    expect(split.header).toMatchObject({ action: "split_path", status: "success", valid: true });
+    const ids = JSON.parse(split.canonical).elements.map((element) => element.id);
+    expect(ids).toEqual(expect.arrayContaining(["left", "compound"]));
+    expect(split.header.receipt.svgDigest).toBe(`sha256:${sha256(Buffer.from(split.svg))}`);
+
+    const through = run(input.root, request(input.root, "split_path", scene, {
+      splitPath: { id: "compound", newId: "left", cutX: 5 },
+    }));
+    expect(through.header).toMatchObject({ action: "split_path", valid: false });
+    expect(through.svg).toBe("");
+
+    const codes = (extra) => run(input.root, request(input.root, "split_path", scene, extra)).header.diagnostics.map((d) => d.code);
+    expect(codes({})).toEqual(["SCENE_FRAME_INVALID"]);
+    expect(codes({ splitPath: { id: "compound", newId: "left", cutX: 15, cutY: 2 } })).toEqual(["SCENE_FRAME_INVALID"]);
+    expect(codes({ splitPath: { id: "compound", newId: "left", cutX: 1.5 } })).toEqual(["SCENE_FRAME_INVALID"]);
+    expect(codes({ dryRun: true, splitPath: { id: "compound", newId: "left", cutX: 15 } })).toEqual(["SCENE_FRAME_INVALID"]);
+    const compiled = run(input.root, request(input.root, "compile", scene, { splitPath: { id: "compound", newId: "left", cutX: 15 } }));
+    expect(compiled.header.diagnostics.map((d) => d.code)).toEqual(["SCENE_FRAME_INVALID"]);
+  });
+
   it("refuses malformed frames", async () => {
     const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
     const codes = (bytes) => run(input.root, bytes).header.diagnostics.map((d) => d.code);

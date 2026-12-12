@@ -94,6 +94,51 @@ describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
     expect((screen.getByRole("button", { name: "Save As Plan" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+
+  it.each([
+    { reason: "selection-rejected", stale: false },
+    { reason: "request-timeout", stale: true },
+  ])("keeps the preview only after a definite split refusal ($reason)", async ({ reason, stale }) => {
+    const bridge = new MockVectorGraphicsBridge();
+    const open = bridge.openScene.bind(bridge);
+    vi.spyOn(bridge, "openScene").mockImplementationOnce(request => {
+      bridge.scene = {
+        ...bridge.scene, profile: "illustration", layout: [],
+        elements: [{ type: "path", id: "split-shape", d: "M 0 0 H 5 V 5 Z M 0 8 H 5 V 13 Z", presentation: { fill: { type: "solid", color: "#101010" } } }],
+      };
+      return open(request);
+    });
+    const edit = vi.spyOn(bridge, "editScene").mockRejectedValueOnce({
+      schemaVersion: 1, reasonCode: reason, message: "PRIVATE_VALUE",
+    });
+    render(<VectorGraphicsLab bridge={bridge} />);
+    await screen.findByText("Revision 1");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Open Scene JSON" }));
+    await screen.findByText("Revision 2");
+    const exportButton = screen.getByRole<HTMLButtonElement>("button", { name: "Export SVG Plan" });
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    const originalUrl = screen.getByTestId("inert-blob-img").getAttribute("src");
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByText("split-shape"));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.change(screen.getByLabelText("Cut orientation"), { target: { value: "y" } });
+    fireEvent.change(screen.getByLabelText("Horizontal cut (y)"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Upper path ID"), { target: { value: "split-upper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Split path" }));
+
+    await screen.findByText(/The split was refused/);
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(edit.mock.calls[0]?.[0].operations).toEqual([
+      { type: "splitPath", id: "split-shape", newId: "split-upper", cutY: 5 },
+    ]);
+    expect(screen.getByText("Revision 2")).toBeTruthy();
+    expect(screen.getByTestId("inert-blob-img").getAttribute("src")).toBe(originalUrl);
+    expect(exportButton.disabled).toBe(stale);
+    expect(screen.queryByText(/Last-good preview is stale/) !== null).toBe(stale);
+    expect(screen.queryByText(/PRIVATE_VALUE/)).toBeNull();
+  });
+
   it("New clears the previous token binding before compiling", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const bridge = new MockVectorGraphicsBridge();

@@ -75,6 +75,24 @@ describe("Serialized Edit Queue & Stale Result Discarding (TFSB63A)", () => {
     expect(flushDuration).toBeGreaterThanOrEqual(25);
   });
 
+  it("keeps an edit bound to the revision it was authored against", async () => {
+    const bridge = new MockVectorGraphicsBridge();
+    const queue = new SerializedEditQueue(bridge, initialDraft);
+    const initialExpected = queue.getExpected();
+    const editScene = bridge.editScene.bind(bridge);
+    const edit = vi.spyOn(bridge, "editScene").mockImplementation(async request => {
+      if (request.expected.revision !== queue.getRevision()) throw new Error("Stale edit");
+      return editScene(request);
+    });
+    const precedingEdit = queue.enqueue([{ type: "setProfile", profile: "editorial" }]);
+    const split = queue.enqueue([{ type: "splitPath", id: "compound", newId: "left", cutX: 15 }], initialExpected);
+
+    await expect(split).rejects.toThrow("Stale edit");
+    expect((await precedingEdit).revision).toBe(2);
+    expect(edit.mock.calls[1]?.[0].expected).toEqual(initialExpected);
+    expect(queue.getRevision()).toBe(2);
+  });
+
   it("identifies stale revisions and discarded asynchronous responses", () => {
     const bridge = new MockVectorGraphicsBridge();
     const queue = new SerializedEditQueue(bridge, initialDraft);

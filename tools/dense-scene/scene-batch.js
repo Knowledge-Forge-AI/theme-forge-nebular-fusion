@@ -9,7 +9,7 @@ const PREVIEW_LIMIT = 4 * 1024 * 1024;
 const REQUEST_LIMIT = 16 * 1024 * 1024;
 const RESPONSE_LIMIT = 32 * 1024 * 1024;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const actions = new Set(["import_svg", "compile", "canonicalize"]);
+const actions = new Set(["import_svg", "compile", "canonicalize", "split_path"]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
 class FrameRefusal extends Error {}
@@ -36,15 +36,25 @@ async function readRequest() {
   requireFrame(JSON.stringify(header) === headerText);
   requireFrame(header.version === 1 && typeof header.action === "string" && actions.has(header.action));
   const compile = header.action === "compile";
+  const split = header.action === "split_path";
   const allowed = new Set(["version", "action", "length", "sha256"]);
   if (compile) {
     allowed.add("dryRun");
     allowed.add("compactPaths");
   }
+  if (split) {
+    allowed.add("compactPaths");
+    allowed.add("splitPath");
+  }
   requireFrame(Object.keys(header).every(key => allowed.has(key)));
-  const { action, length, sha256, dryRun, compactPaths } = header;
+  const { action, length, sha256, dryRun, compactPaths, splitPath } = header;
   requireFrame(dryRun === undefined || typeof dryRun === "boolean");
   requireFrame(compactPaths === undefined || typeof compactPaths === "boolean");
+  // The cut's own limits are Stellar Burst's; this only checks its shape.
+  requireFrame(!split || (splitPath !== null && typeof splitPath === "object" && !Array.isArray(splitPath) &&
+    typeof splitPath.id === "string" && typeof splitPath.newId === "string" &&
+    (Object.keys(splitPath).join() === "id,newId,cutX" && Number.isSafeInteger(splitPath.cutX) ||
+     Object.keys(splitPath).join() === "id,newId,cutY" && Number.isSafeInteger(splitPath.cutY))));
   const body = frame.subarray(4 + headerLength);
   const svg = action === "import_svg";
   requireFrame(Number.isSafeInteger(length) && length > 0 && length <= (svg ? SVG_LIMIT : SCENE_LIMIT),
@@ -56,6 +66,7 @@ async function readRequest() {
     action, scene: JSON.parse(text),
     ...(dryRun === undefined ? {} : { dryRun }),
     ...(compactPaths === undefined ? {} : { compactPaths }),
+    ...(split ? { splitPath } : {}),
   };
 }
 
