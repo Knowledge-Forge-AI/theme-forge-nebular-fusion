@@ -1,7 +1,7 @@
 # Porting maintained Studio features to public Nebular
 
-Status: draft, December 11, 2026. The encoder is decided (see below);
-nothing is ported yet.
+Status: draft, December 11, 2026. The encoder is decided (see below).
+Step 1, contour splitting, is ported (see Port order).
 
 ## Context
 
@@ -35,6 +35,7 @@ have, so applying it alone wouldn't compile.
 | Feature | Roadmap | Maintained-only files | Also changes | On `staging` |
 | --- | --- | --- | --- | --- |
 | **Contour splitting** (`split_path`) | SVG-first illustration | `path-partition.test.tsx` (54 lines) | `ShapeInspector.tsx`, `VectorGraphicsLab.tsx`, `types.ts`, `vector-graphics-bridge.ts`, `scene/runner.rs`, `scene/session.rs`, `scene/types.rs`, `state/scene.rs`, `workbench.test.tsx` | No. The worker side is already in `tools/dense-scene/scene-engine.mjs`. |
+| **Group editing** (Inspector) | SVG-first illustration, section 2 | — | `ShapeInspector.tsx` (`GroupPathEditor`, `GroupJsonEditor`, `ChildGroupEditor`), `VectorGraphicsLab.tsx`, `types.ts` (`appendChildGroup`, `removeChildGroup`), `scene/types.rs`, `scene/session.rs`, `stale-and-queue.test.ts`, `workbench.test.tsx` | No |
 | **Contour cut suggestions** (Inspector) | SVG-first illustration | `scene/suggestions.rs`, its permission, `suggestion-bridge.test.ts` | the 23 paths in `tfsb-cut-fit-20261205/inspector-corrected/review-final-feedback-binding.json` | No. The worker side (`suggest_path_splits`) is already in the committed engine. |
 | **Desktop WebP export** | SVG-first illustration | `scene/webp.rs`, `tools/scene-webp-worker.mjs` (351 lines) | `ActionToolbar.tsx`, `state/scene.rs`, `scene/runner.rs`, `scene/protocol_dto.rs`, `sidecar/scene_artifact.rs`, `build-inputs.mjs` | No |
 | **Paired material controls** | Independent capabilities (Materials unit) | 13 files, 2,896 lines: `solar-sail-adapter/material-compile.mjs`, `tools/material-*.mjs`, `tools/vm-parser7-revision10/`, the material smoke driver | `app_theme/*`, `state/app_theme.rs`, `ApplicationThemeLab.tsx`, `build.rs`, `solar-sail-prepare.mjs` | No |
@@ -87,22 +88,31 @@ Consequences:
 For the SVG-first illustration roadmap, in this order, each a PR into
 `staging`:
 
-1. **Contour splitting.** Port the host `split_path` request over the framed
-   wire (the maintained host used its own JSON route), the session and state
-   changes, and the Inspector split UI. Proof: the path-partition and
-   workbench tests, and a split of the full-frame Cloe fixture through the
-   dense worker matching the CLI's SVG digest.
-2. **Contour cut suggestions.** The 23-path change, minus
+1. **Contour splitting** (done). The host sends `split_path` over the framed
+   wire; the framed adapter now admits it, so the committed closure was
+   rebuilt (only `bin/scene-batch.js` changed). Splitting needed none of the
+   WebP, material, illustration or group-editing code. Proof: the
+   path-partition, workbench and edit-queue tests; framed split tests against
+   the real Burst worker; and the full-frame Cloe fixture split at Y = 797,
+   which reproduces the maintained app's 8,249,158-byte SVG export
+   (`f3d4fb3e…`).
+2. **Group editing:** editing the named paths in a group, a whole group as
+   JSON, and adding or removing child groups. Independent of splitting and
+   suggestions; it shares only the edit queue's revision binding, which
+   step 1 added.
+3. **Contour cut suggestions.** The 23-path change, minus
    `tools/scene-dense-batch.js` (already covered by the committed engine) and
-   with the six text conflicts resolved against the ported splitting. Proof:
+   with the six text conflicts resolved against the ported splitting. The
+   framed adapter must also admit `suggest_path_splits` and carry its
+   `suggestions` reply, so the closure is rebuilt again. Proof:
    the 119 integrated frontend cases from the maintained run, the native
    decoder tests, and Cloe's 16 of 75 vertical and 16 of 87 horizontal
    suggestions.
-3. **Desktop WebP export** with a user-installed ImageMagick. Proof: the Hikari and
+4. **Desktop WebP export** with a user-installed ImageMagick. Proof: the Hikari and
    Rei Ai exports matching the CLI byte for byte (183,954 and 300,988 bytes),
    with the pinned Nix ImageMagick, and a clear message when none is found.
 
-Steps 1 and 2 don't depend on the WebP export. The native GUI checks
+Steps 1 to 3 don't depend on the WebP export. The native GUI checks
 (native picker, Ventura) remain attended checks after each step.
 
 Materials and the illustration panel belong to the independent-capabilities
