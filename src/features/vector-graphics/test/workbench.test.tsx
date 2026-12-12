@@ -94,6 +94,250 @@ describe("Vector Graphics Workbench (VectorGraphicsLab)", () => {
     expect((screen.getByRole("button", { name: "Save As Plan" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+
+  it.each([
+    { reason: "selection-rejected", stale: false },
+    { reason: "request-timeout", stale: true },
+  ])("keeps the preview only after a definite split refusal ($reason)", async ({ reason, stale }) => {
+    const bridge = new MockVectorGraphicsBridge();
+    const open = bridge.openScene.bind(bridge);
+    vi.spyOn(bridge, "openScene").mockImplementationOnce(request => {
+      bridge.scene = {
+        ...bridge.scene, profile: "illustration", layout: [],
+        elements: [{ type: "path", id: "split-shape", d: "M 0 0 H 5 V 5 Z M 0 8 H 5 V 13 Z", presentation: { fill: { type: "solid", color: "#101010" } } }],
+      };
+      return open(request);
+    });
+    const edit = vi.spyOn(bridge, "editScene").mockRejectedValueOnce({
+      schemaVersion: 1, reasonCode: reason, message: "PRIVATE_VALUE",
+    });
+    render(<VectorGraphicsLab bridge={bridge} />);
+    await screen.findByText("Revision 1");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Open Scene JSON" }));
+    await screen.findByText("Revision 2");
+    const exportButton = screen.getByRole<HTMLButtonElement>("button", { name: "Export SVG Plan" });
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    const originalUrl = screen.getByTestId("inert-blob-img").getAttribute("src");
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByText("split-shape"));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.change(screen.getByLabelText("Cut orientation"), { target: { value: "y" } });
+    fireEvent.change(screen.getByLabelText("Horizontal cut (y)"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Upper path ID"), { target: { value: "split-upper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Split path" }));
+
+    await screen.findByText(/The split was refused/);
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(edit.mock.calls[0]?.[0].operations).toEqual([
+      { type: "splitPath", id: "split-shape", newId: "split-upper", cutY: 5 },
+    ]);
+    expect(screen.getByText("Revision 2")).toBeTruthy();
+    expect(screen.getByTestId("inert-blob-img").getAttribute("src")).toBe(originalUrl);
+    expect(exportButton.disabled).toBe(stale);
+    expect(screen.queryByText(/Last-good preview is stale/) !== null).toBe(stale);
+    expect(screen.queryByText(/PRIVATE_VALUE/)).toBeNull();
+  });
+
+  it("edits a named path inside a group and preserves siblings and a rejected draft", async () => {
+    const bridge = new MockVectorGraphicsBridge();
+    const path = { type: "path", id: "tablet-graph", d: "M 10 10 L 30 30" } as const;
+    const bezel = { type: "path", id: "tablet-bezel", d: "M 0 0 H 40 V 40 H 0 Z" } as const;
+    const graphGroup = { type: "group", id: "tablet-display", children: [path] } as const;
+    const tablet = { type: "group", id: "tablet", children: [bezel, graphGroup] } as const;
+    const open = bridge.openScene.bind(bridge);
+    vi.spyOn(bridge, "openScene").mockImplementationOnce(request => {
+      bridge.scene = { ...bridge.scene, elements: [...bridge.scene.elements, tablet] };
+      return open(request);
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const edit = vi.spyOn(bridge, "editScene").mockRejectedValueOnce(new Error("Rejected fixture edit"));
+    render(<VectorGraphicsLab bridge={bridge} />);
+
+    await screen.findByText("Revision 1");
+    fireEvent.click(screen.getByRole("button", { name: "Open Scene JSON" }));
+    await screen.findByText("Revision 2");
+    const previousElements = bridge.scene.elements;
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByText("tablet"));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.change(screen.getByLabelText("Group path"), { target: { value: "tablet-graph" } });
+    const input = screen.getByLabelText("Group path data") as HTMLTextAreaElement;
+    expect(input.value).toBe(path.d);
+    const next = "M 10 10 L 30 30 M 15 15 L 25 10";
+    fireEvent.change(input, { target: { value: next } });
+    expect(edit).not.toHaveBeenCalled();
+    const apply = screen.getByRole("button", { name: "Apply path edit" }) as HTMLButtonElement;
+    fireEvent.click(apply);
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apply.closest("fieldset")?.disabled).toBe(false));
+    expect(screen.getByText("Studio could not apply the path. Your draft is still here.")).toBeTruthy();
+    expect(input.value).toBe(next);
+    expect(bridge.scene.elements).toEqual(previousElements);
+
+    fireEvent.click(apply);
+    await screen.findByText("Revision 3");
+    expect(bridge.scene.elements.slice(0, -1)).toEqual(previousElements.slice(0, -1));
+    const updated = { ...tablet, children: [bezel, { ...graphGroup, children: [{ ...path, d: next }] }] };
+    expect(bridge.scene.elements.at(-1)).toEqual(updated);
+    expect(edit.mock.calls[1]?.[0].operations).toEqual([{ type: "updateElement", id: "tablet", element: updated }]);
+
+    const pending = "M 20 20 L 25 21";
+    fireEvent.change(input, { target: { value: pending } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit group JSON" }));
+    const json = screen.getByLabelText("Group JSON");
+    const elsewhere = "M 1 1 L 3 3";
+    const revision = { ...updated, children: [bezel, { ...graphGroup, children: [{ ...path, d: elsewhere }] }] };
+    fireEvent.change(json, { target: { value: JSON.stringify(revision) } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply group edit" }));
+    await screen.findByText("Revision 4");
+    expect(bridge.scene.elements.at(-1)).toEqual(revision);
+    expect(input.value).toBe(pending);
+    expect(screen.getByText("The path changed. Reload its data before applying another edit.")).toBeTruthy();
+    expect(input.readOnly).toBe(true);
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(apply);
+    expect(edit).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload path data" }));
+    expect(input.value).toBe(elsewhere);
+    fireEvent.change(input, { target: { value: pending } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit group JSON" }));
+    const updatedBezel = { ...bezel, d: "M 0 0 H 42 V 42 H 0 Z" };
+    fireEvent.change(screen.getByLabelText("Group JSON"), {
+      target: { value: JSON.stringify({ ...revision, children: [updatedBezel, revision.children[1]] }) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply group edit" }));
+    await screen.findByText("Revision 5");
+    expect(input.value).toBe(pending);
+    expect(apply.disabled).toBe(false);
+    fireEvent.click(apply);
+    await screen.findByText("Revision 6");
+    expect(bridge.scene.elements.at(-1)).toEqual({
+      ...revision, children: [updatedBezel, { ...graphGroup, children: [{ ...path, d: pending }] }],
+    });
+  });
+
+  it("sends a child edit without the dense parent and can remove it again", async () => {
+    const bridge = new MockVectorGraphicsBridge();
+    const tablet = {
+      type: "group", id: "tablet", presentation: { opacity: 0.99 },
+      children: [{ type: "path", id: "graph", d: "M1 1H2V2H1Z".repeat(110_000) }],
+    } as const;
+    const open = bridge.openScene.bind(bridge);
+    vi.spyOn(bridge, "openScene").mockImplementationOnce(request => {
+      bridge.scene = { ...bridge.scene, elements: [...bridge.scene.elements, tablet] };
+      return open(request);
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const edit = vi.spyOn(bridge, "editScene").mockRejectedValueOnce(new Error("Rejected fixture edit"));
+    render(<VectorGraphicsLab bridge={bridge} />);
+
+    await screen.findByText("Revision 1");
+    fireEvent.click(screen.getByRole("button", { name: "Open Scene JSON" }));
+    await screen.findByText("Revision 2");
+    const previous = bridge.scene;
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByText("tablet"));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add child group" }));
+    const input = screen.getByLabelText<HTMLTextAreaElement>("Child group JSON");
+    const child = {
+      type: "group", id: "refinement",
+      children: [{ type: "path", id: "stroke", d: "M 1 1 L 3 3" }],
+    };
+    const draft = JSON.stringify(child);
+    fireEvent.change(input, { target: { value: draft } });
+    const append = screen.getByRole("button", { name: "Append child group" });
+    fireEvent.click(append);
+    await screen.findByText("Studio could not apply the child group edit. Your draft is still here.");
+    expect(input.value).toBe(draft);
+    expect(bridge.scene).toEqual(previous);
+
+    fireEvent.click(append);
+    await screen.findByText("Revision 3");
+    expect(JSON.parse(JSON.stringify(edit.mock.calls[1]?.[0].operations))).toEqual([
+      { type: "appendChildGroup", parentGroupId: "tablet", group: child },
+    ]);
+    expect(edit.mock.calls[1]?.[0].expected.revision).toBe(2);
+    expect(bridge.scene.elements.at(-1)).toEqual({ ...tablet, children: [...tablet.children, child] });
+    expect(bridge.scene.elements.slice(0, -1)).toEqual(previous.elements.slice(0, -1));
+
+    fireEvent.change(screen.getByLabelText("Child group to remove"), { target: { value: "refinement" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove child group" }));
+    await screen.findByText("Revision 4");
+    expect(edit.mock.calls[2]?.[0].operations).toEqual([
+      { type: "removeChildGroup", parentGroupId: "tablet", groupId: "refinement" },
+    ]);
+    expect(edit.mock.calls[2]?.[0].expected.revision).toBe(3);
+    expect(bridge.scene).toEqual(previous);
+  });
+
+  it("replaces a group through a validated edit and keeps the draft when the host refuses it", async () => {
+    const bridge = new MockVectorGraphicsBridge();
+    const path = { type: "path", id: "graph", d: "M 1 1 L 4 4" } as const;
+    const tablet = { type: "group", id: "tablet", children: [path] } as const;
+    const open = bridge.openScene.bind(bridge);
+    vi.spyOn(bridge, "openScene").mockImplementationOnce(request => {
+      bridge.scene = { ...bridge.scene, elements: [...bridge.scene.elements, tablet] };
+      return open(request);
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const edit = vi.spyOn(bridge, "editScene").mockRejectedValueOnce(new Error("Rejected fixture edit"));
+    render(<VectorGraphicsLab bridge={bridge} />);
+
+    await screen.findByText("Revision 1");
+    fireEvent.click(screen.getByRole("button", { name: "Open Scene JSON" }));
+    await screen.findByText("Revision 2");
+    const previousElements = bridge.scene.elements;
+    fireEvent.click(screen.getByRole("tab", { name: /Layers/ }));
+    fireEvent.click(screen.getByText("tablet"));
+    fireEvent.click(screen.getByRole("tab", { name: "Shape Inspector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit group JSON" }));
+    const input = screen.getByLabelText<HTMLTextAreaElement>("Group JSON");
+    const submit = screen.getByRole("button", { name: "Apply group edit" });
+    expect(JSON.parse(input.value)).toEqual(tablet);
+
+    const changed = { ...tablet, children: [...tablet.children, { type: "circle", id: "node", cx: 8, cy: 4, r: 2 }] };
+    fireEvent.change(input, { target: { value: JSON.stringify({ ...changed, id: "different" }) } });
+    fireEvent.click(submit);
+    expect(screen.getByText("Keep the selected group’s ID and include at least one child.")).toBeTruthy();
+    expect(edit).not.toHaveBeenCalled();
+
+    const draft = JSON.stringify(changed);
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.click(submit);
+    await screen.findByText("Studio could not apply the group. Your draft is still here.");
+    expect(input.value).toBe(draft);
+    expect(bridge.scene.elements).toEqual(previousElements);
+
+    fireEvent.click(submit);
+    await screen.findByText("Revision 3");
+    expect(bridge.scene.elements.slice(0, -1)).toEqual(previousElements.slice(0, -1));
+    expect(JSON.parse(JSON.stringify(edit.mock.calls[1]?.[0].operations))).toEqual([
+      { type: "updateElement", id: "tablet", element: changed },
+    ]);
+    expect(screen.queryByLabelText("Group JSON")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit group JSON" }));
+    const staleInput = screen.getByLabelText<HTMLTextAreaElement>("Group JSON");
+    fireEvent.change(staleInput, { target: { value: JSON.stringify(tablet) } });
+    fireEvent.change(screen.getByLabelText("Group path"), { target: { value: "graph" } });
+    fireEvent.change(screen.getByLabelText("Group path data"), { target: { value: "M 1 1 L 6 6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply path edit" }));
+    await screen.findByText("The group changed. Reload its JSON before applying another edit.");
+    expect(staleInput.value).toBe(JSON.stringify(tablet));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply group edit" }).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload group JSON" }));
+    expect(JSON.parse(staleInput.value)).toEqual({
+      ...changed,
+      children: [{ ...path, d: "M 1 1 L 6 6" }, changed.children[1]],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel group edit" }));
+    expect(screen.queryByLabelText("Group JSON")).toBeNull();
+  });
+
   it("New clears the previous token binding before compiling", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const bridge = new MockVectorGraphicsBridge();

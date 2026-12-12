@@ -11,6 +11,7 @@ import type {
 
 export interface PendingEditTask {
   readonly operations: readonly SceneEditOperation[];
+  readonly expected: SceneExpected | undefined;
   readonly resolve: (draft: SceneDraftResponse) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -91,9 +92,9 @@ export class SerializedEditQueue {
    * Enqueue one or more edit operations.
    * Operations will be sent sequentially, awaiting bridge acknowledgement.
    */
-  enqueue(operations: readonly SceneEditOperation[]): Promise<SceneDraftResponse> {
+  enqueue(operations: readonly SceneEditOperation[], expected?: SceneExpected): Promise<SceneDraftResponse> {
     return new Promise<SceneDraftResponse>((resolve, reject) => {
-      this.queue.push({ operations, resolve, reject });
+      this.queue.push({ operations, expected, resolve, reject });
       this.pump();
     });
   }
@@ -126,7 +127,7 @@ export class SerializedEditQueue {
 
     this.inFlight = true;
     try {
-      const expected = this.getExpected();
+      const expected = nextTask.expected ?? this.getExpected();
       const draft = await this.bridge.editScene({
         expected,
         operations: nextTask.operations,

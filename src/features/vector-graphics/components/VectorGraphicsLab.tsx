@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type {
   Artboard,
   ElementType,
+  GroupElement,
   LayoutDirective,
   SceneAccessibility,
   SceneDefinitions,
@@ -9,6 +10,7 @@ import type {
   SceneDraftResponse,
   SceneEditOperation,
   SceneElement,
+  SceneExpected,
   SceneMetricsDto,
   ScenePacketResponse,
   ScenePlanResponse,
@@ -387,8 +389,12 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
   };
 
   // Enqueue Edit Operation
-  const applyEditOperations = async (ops: readonly SceneEditOperation[]) => {
-    if (!editQueueRef.current) return;
+  const applyEditOperations = async (
+    ops: readonly SceneEditOperation[],
+    expected?: SceneExpected,
+  ): Promise<boolean> => {
+    const queue = editQueueRef.current;
+    if (!queue) return false;
     // Invalidate pending publication plans and candidate verification on edit
     setPendingSavePlan(null);
     setPendingExportPlan(null);
@@ -396,17 +402,43 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     setPublicationError(null);
 
     try {
-      const updatedDraft = await editQueueRef.current.enqueue(ops);
-      if (!isMountedRef.current) return;
+      const updatedDraft = await queue.enqueue(ops, expected);
+      if (!isMountedRef.current) return false;
 
       latestRevisionRef.current = updatedDraft.revision;
       setRevision(updatedDraft.revision);
       setDraftInputDigest(updatedDraft.draftInputDigest);
       setDirty(updatedDraft.dirty);
       setScene(updatedDraft.scene);
+      return true;
     } catch (err) {
+      // Studio refuses a cut that touches a contour before committing anything.
+      // The split form reports that refusal; existing preview evidence stays valid.
+      if (ops.length === 1 && ops[0]?.type === "splitPath"
+        && typeof err === "object" && err !== null && Reflect.ownKeys(err).length === 3
+        && Object.hasOwn(err, "schemaVersion") && "schemaVersion" in err && err.schemaVersion === 1
+        && Object.hasOwn(err, "reasonCode") && "reasonCode" in err && err.reasonCode === "selection-rejected"
+        && Object.hasOwn(err, "message") && "message" in err && typeof err.message === "string") {
+        return false;
+      }
       setCompileError(sanitizeErrorMessage(err));
+      return false;
     }
+  };
+
+  // A split or group edit is bound to the draft the user saw when making it.
+  const applyGroupOperation = (operation: SceneEditOperation): Promise<boolean> => {
+    const expected = editQueueRef.current?.getExpected();
+    if (!expected || expected.sessionId !== sessionId
+        || expected.revision !== revision || expected.draftInputDigest !== draftInputDigest) {
+      return Promise.resolve(false);
+    }
+    return applyEditOperations([operation], expected);
+  };
+
+  const handleReplaceGroup = (replacement: GroupElement): Promise<boolean> => {
+    if (!replacement.id) return Promise.resolve(false);
+    return applyGroupOperation({ type: "updateElement", id: replacement.id, element: replacement });
   };
 
   // Layer Operations
@@ -1027,6 +1059,9 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
                 <ShapeInspector
                   element={selectedElement}
                   onChange={handleUpdateElement}
+                  onReplaceGroup={handleReplaceGroup}
+                  onEditChildGroup={applyGroupOperation}
+                  onSplitPath={scene.profile === "illustration" && !scene.layout?.length ? applyGroupOperation : undefined}
                   definitions={scene.definitions}
                   onUpdateDefinitions={handleUpdateDefinitions}
                 />

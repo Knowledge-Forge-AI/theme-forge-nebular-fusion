@@ -12,7 +12,7 @@ use super::preview::{MAX_INLINE_SVG_BYTES, raster_preview_matches};
 use super::protocol_dto::{
     SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
 };
-use super::types::VectorScene;
+use super::types::{ScenePathPartition, VectorScene};
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 use crate::sidecar::scene_artifact::{self, SceneWireProtocol};
 use sha2::{Digest, Sha256};
@@ -168,6 +168,8 @@ struct SceneSubprocessRequest<'a> {
     dry_run: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     compact_paths: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    split_path: Option<&'a ScenePathPartition>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -317,6 +319,12 @@ impl SceneRunner {
         let protocol = scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
         let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
         let request_bytes = match protocol {
+            // The stock worker has no contour actions.
+            SceneWireProtocol::Json if request.split_path.is_some() => {
+                return Err(StudioCommandError::new(
+                    StudioReasonCode::SidecarArtifactUnavailable,
+                ));
+            }
             SceneWireProtocol::Json => serde_json::to_vec(request).map_err(|_| invalid())?,
             SceneWireProtocol::DenseFrameV1 => dense_wire::encode(
                 request.action,
@@ -324,6 +332,7 @@ impl SceneRunner {
                 request.scene,
                 request.dry_run,
                 request.compact_paths,
+                request.split_path,
             )
             .map_err(|reason| {
                 if reason == "FRAME_FIELD_LIMIT" {
@@ -655,6 +664,7 @@ impl SceneRunner {
             svg_text: None,
             dry_run: Some(dry_run),
             compact_paths: compact_paths.then_some(true),
+            split_path: None,
         })
     }
 
@@ -665,6 +675,25 @@ impl SceneRunner {
             svg_text: None,
             dry_run: None,
             compact_paths: None,
+            split_path: None,
+        })
+    }
+
+    /// Splits one path at a straight cut and recompiles the scene. The worker
+    /// refuses a cut that touches a contour; the reply is then not valid.
+    pub fn split_path(
+        &self,
+        scene: &VectorScene,
+        partition: &ScenePathPartition,
+        compact_paths: bool,
+    ) -> StudioResult<SceneSubprocessResponse> {
+        self.execute_batch(&SceneSubprocessRequest {
+            action: "split_path",
+            scene: Some(scene),
+            svg_text: None,
+            dry_run: None,
+            compact_paths: Some(compact_paths),
+            split_path: Some(partition),
         })
     }
 
@@ -675,6 +704,7 @@ impl SceneRunner {
             svg_text: Some(svg_text),
             dry_run: None,
             compact_paths: None,
+            split_path: None,
         })
     }
 }

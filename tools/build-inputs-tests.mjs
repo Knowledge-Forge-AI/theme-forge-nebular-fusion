@@ -833,6 +833,42 @@ test("createBuildInputs generates valid build inputs with explicit settings from
   await validateBuildInputs(created);
 });
 
+test("createBuildInputs derives the dense Scene input when the source carries the closure", async t => {
+  const { root, inputs } = await fixture(t);
+  const npm = join(root, "npm-cli");
+  await writeFile(npm, "npm");
+  const compSource = join(root, "comp-source");
+  await mkdir(compSource);
+  await writeFile(join(compSource, "file"), "comp");
+  const compIdentity = (await inventoryTree(compSource)).identity;
+  await cp(fileURLToPath(new URL("./dense-scene", import.meta.url)), join(inputs.sourceRoot, "tools/dense-scene"), { recursive: true });
+  const work = join(root, "scene-work");
+  await mkdir(work);
+  const { identity: _id, schema, ...body } = inputs.source;
+  body.components = Object.fromEntries(COMPONENTS.map(name => [name, compIdentity]));
+  body.composition = (await inventoryTree(inputs.sourceRoot)).identity;
+  const source = seal(schema, body);
+  const spec = {
+    schema: "nebular-build-observations-v1", sourceRoot: inputs.sourceRoot, target: inputs.target, mode: inputs.mode, source,
+    components: Object.fromEntries(COMPONENTS.map(name => [name, { root: inputs.components[name].root, sourceRoot: compSource, producer: h }])),
+    toolchains: { ...Object.fromEntries(TOOLCHAINS.map(name => [name, inputs.toolchains[name].path])), npm },
+    execution: { environment: {} },
+    framedSceneWork: work,
+  };
+  const created = await createBuildInputs(spec);
+  assert.equal(created.framedScene.schema, "nebular-framed-scene-build-input-v1");
+  assert.ok(created.framedScene.root.startsWith(work));
+  const validated = await validateBuildInputs(created);
+  const manifest = JSON.parse(Buffer.from(validated.framedScene.manifest).toString("utf8"));
+  assert.equal(manifest.sourceIdentity, source.identity);
+  assert.equal(manifest.target, inputs.target);
+  assert.equal(validated.claims.framedScene.coreArchiveSha256, created.framedScene.coreArchiveSha256);
+
+  await writeFile(join(inputs.sourceRoot, "tools/dense-scene/closure.json"), "{}\n");
+  const tampered = seal(schema, { ...body, composition: (await inventoryTree(inputs.sourceRoot)).identity });
+  await assert.rejects(createBuildInputs({ ...spec, source: tampered }), /closure receipt refused/);
+});
+
 
 test("authenticated Cargo paths are remapped and scanned independently of staging layout", async t => {
   const { root, inputs } = await fixture(t);

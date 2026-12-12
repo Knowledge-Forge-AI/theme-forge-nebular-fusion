@@ -706,6 +706,22 @@ impl Default for VectorScene {
     }
 }
 
+/// One straight cut through a path's contours, made by the Scene worker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum ScenePathPartition {
+    Vertical {
+        id: String,
+        new_id: String,
+        cut_x: i64,
+    },
+    Horizontal {
+        id: String,
+        new_id: String,
+        cut_y: i64,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -714,6 +730,8 @@ impl Default for VectorScene {
     deny_unknown_fields
 )]
 pub enum SceneEditOperation {
+    /// Applied by the Scene worker, never by `apply_edits`.
+    SplitPath(ScenePathPartition),
     SetArtboard {
         artboard: Artboard,
     },
@@ -731,6 +749,14 @@ pub enum SceneEditOperation {
     UpdateElement {
         id: String,
         element: SceneElement,
+    },
+    AppendChildGroup {
+        parent_group_id: String,
+        group: SceneElement,
+    },
+    RemoveChildGroup {
+        parent_group_id: String,
+        group_id: String,
     },
     RemoveElement {
         id: String,

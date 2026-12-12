@@ -1,0 +1,88 @@
+{
+  "schema": "nebular-dense-scene-pins-v1",
+  "note": "Development pins. core is npm pack of public Burst main 46abde10813485145c74cf041bec440c259820de; raster is the companion from Burst CI. Both move to the published Burst release and companion before Nebular's release.",
+  "archives": [
+    {
+      "key": "core",
+      "package": "@knowledge-forge-ai/theme-forge-stellar-burst",
+      "version": "0.7.0",
+      "file": "knowledge-forge-ai-theme-forge-stellar-burst-0.7.0.tgz",
+      "bytes": 754781,
+      "sha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe"
+    },
+    {
+      "key": "raster",
+      "package": "@knowledge-forge-ai/tfsb-raster-resvg",
+      "version": "0.0.0-tfsb47f",
+      "file": "knowledge-forge-ai-tfsb-raster-resvg-0.0.0-tfsb47f.tgz",
+      "bytes": 20809,
+      "sha256": "0ae938ea7e97827898018130919dd7ad1c2717b2b04e09aa3b499adec2f3a2df"
+    },
+    {
+      "key": "resvg",
+      "package": "@resvg/resvg-wasm",
+      "version": "2.6.2",
+      "file": "resvg-resvg-wasm-2.6.2.tgz",
+      "bytes": 967004,
+      "sha256": "ff51acbb5ee0074601b75c3bea9226a18d346752af787f6d2d3adcdd98493d71",
+      "integrity": "sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw=="
+    },
+    {
+      "key": "xmldom",
+      "package": "@xmldom/xmldom",
+      "version": "0.9.12",
+      "file": "xmldom-xmldom-0.9.12.tgz",
+      "bytes": 109708,
+      "sha256": "08245e18c248b957b4c6e07f8549ad5f55ae11b7a8abd4c1113a0fd61ddc67ee",
+      "integrity": "sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A=="
+    },
+    {
+      "key": "fflate",
+      "package": "fflate",
+      "version": "0.8.3",
+      "file": "fflate-0.8.3.tgz",
+      "bytes": 173034,
+      "sha256": "38c2cd824402407b43153c782274aec2ea83ea688e4aa0b743c5f2c305857d92",
+      "integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="
+    },
+    {
+      "key": "toml",
+      "package": "smol-toml",
+      "version": "1.9.1",
+      "file": "smol-toml-1.9.1.tgz",
+      "bytes": 31492,
+      "sha256": "4ac8392f1918c22a4366be19047cf53aa42646077d4c711b2ef73263beefb172",
+      "integrity": "sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ=="
+    }
+  ],
+  "coreMembers": [
+    "COMMERCIAL-LICENSE.md",
+    "LICENSE",
+    "NOTICE",
+    "dist/brand/raster-capability.js",
+    "dist/diagnostics.js",
+    "dist/digests.js",
+    "dist/path-number.js",
+    "dist/primitives.js",
+    "dist/scene/canonical.js",
+    "dist/scene/compile.js",
+    "dist/scene/constants.js",
+    "dist/scene/emit.js",
+    "dist/scene/geometry.js",
+    "dist/scene/glyphs/catalog.js",
+    "dist/scene/glyphs/labels.js",
+    "dist/scene/guard.js",
+    "dist/scene/import-svg-guard.js",
+    "dist/scene/import-svg.js",
+    "dist/scene/index.js",
+    "dist/scene/layout.js",
+    "dist/scene/path-canonical.js",
+    "dist/scene/trace-raster.js",
+    "dist/scene/transforms.js",
+    "dist/scene/validate.js",
+    "dist/schema2-toml.js",
+    "dist/schema2-validation.js",
+    "dist/service-protocol/canonical-json.js",
+    "dist/toml-writer.js"
+  ]
+}

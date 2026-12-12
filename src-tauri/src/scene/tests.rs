@@ -15,9 +15,21 @@ use super::session::{SceneSession, compute_sha256};
 use super::types::{
     Artboard, ArtboardPolicy, CardinalAnchor, ConnectorEndpoint, ConnectorRouting, Paint,
     Presentation, SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneAccessibility,
-    SceneEditOperation, SceneElement, SceneProfile, VectorScene,
+    SceneEditOperation, SceneElement, ScenePathPartition, SceneProfile, VectorScene,
 };
 use crate::errors::StudioReasonCode;
+
+#[test]
+fn scene_presentation_roundtrips_opacity_without_drift() -> Result<(), serde_json::Error> {
+    let raw = r#"{"fillOpacity":0.18588552830038899,"opacity":0.18588552830038899}"#;
+    let expected = Some(0.185_885_528_300_388_99);
+    let presentation: Presentation = serde_json::from_str(raw)?;
+    let roundtripped: Presentation = serde_json::from_slice(&serde_json::to_vec(&presentation)?)?;
+    assert_eq!(presentation.fill_opacity, expected);
+    assert_eq!(presentation.opacity, expected);
+    assert_eq!(roundtripped, presentation);
+    Ok(())
+}
 
 fn sample_scene() -> VectorScene {
     VectorScene {
@@ -155,6 +167,98 @@ fn session_monotonic_revision_and_edits() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
+fn dense_child_edits_keep_the_parent_and_apply_below_the_request_cap()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut session = SceneSession::new();
+    let mut scene = sample_scene();
+    let paths: Vec<_> = (0..400)
+        .map(|index| {
+            serde_json::json!({
+                "type": "path", "id": format!("trace-{index}"), "d": "M1 1H2V2H1Z".repeat(260),
+            })
+        })
+        .collect();
+    let parent: SceneElement = serde_json::from_value(serde_json::json!({
+        "type": "group",
+        "id": "trace",
+        "presentation": {"opacity": 0.99},
+        "children": paths,
+    }))?;
+    scene.elements.insert(1, parent.clone());
+    session.current_scene = scene.clone();
+    session.update_canonical()?;
+    let initial_digest = session.draft_input_digest.clone();
+    session.compiled_svg = Some("<svg/>".to_owned());
+    let oversized = session.apply_edits(vec![SceneEditOperation::UpdateElement {
+        id: "trace".to_owned(),
+        element: parent.clone(),
+    }]);
+    assert_eq!(
+        oversized.err().ok_or("expected old cap")?.reason_code(),
+        StudioReasonCode::ResultTooLarge
+    );
+
+    assert_eq!(session.compiled_svg.as_deref(), Some("<svg/>"));
+
+    let wire = serde_json::json!({
+        "type": "appendChildGroup",
+        "parentGroupId": "trace",
+        "group": {
+            "type": "group", "id": "refinement",
+            "children": [{"type": "path", "id": "line", "d": "M1 1H2V2H1Z"}],
+        },
+    });
+    let append: SceneEditOperation = serde_json::from_value(wire.clone())?;
+    let group: SceneElement = serde_json::from_value(wire["group"].clone())?;
+    assert!(serde_json::to_vec(&append)?.len() < 256);
+    session.apply_edits(vec![append.clone()])?;
+    assert_eq!(session.revision, 1);
+    assert!(session.compiled_svg.is_none());
+    assert_ne!(session.draft_input_digest, initial_digest);
+    let mut expected = scene.clone();
+    if let SceneElement::Group { children, .. } = &mut expected.elements[1] {
+        children.push(group);
+    }
+    assert_eq!(session.current_scene, expected);
+
+    let remove: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "removeChildGroup", "parentGroupId": "trace", "groupId": "refinement",
+    }))?;
+    let bad: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "removeChildGroup", "parentGroupId": "trace", "groupId": "trace-0",
+    }))?;
+    let edited_digest = session.draft_input_digest.clone();
+    let duplicate = session.apply_edits(vec![append]);
+    assert_eq!(
+        duplicate
+            .err()
+            .ok_or("expected duplicate rejection")?
+            .reason_code(),
+        StudioReasonCode::SelectionRejected
+    );
+    let failed_batch = session.apply_edits(vec![remove.clone(), bad]);
+    assert_eq!(
+        failed_batch
+            .err()
+            .ok_or("expected path rejection")?
+            .reason_code(),
+        StudioReasonCode::SelectionRejected
+    );
+    assert_eq!(session.revision, 1);
+    assert_eq!(session.draft_input_digest, edited_digest);
+    assert_eq!(session.current_scene, expected);
+
+    session.apply_edits(vec![remove])?;
+    assert_eq!(session.revision, 2);
+    assert_eq!(session.draft_input_digest, initial_digest);
+    assert_eq!(session.current_scene, scene);
+    let mut invalid = wire;
+    invalid["extra"] = serde_json::Value::Bool(true);
+    assert!(serde_json::from_value::<SceneEditOperation>(invalid).is_err());
+    Ok(())
+}
+
+#[test]
 fn transactional_apply_edits_leaves_scene_untouched_on_failure()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut session = SceneSession::new();
@@ -199,6 +303,68 @@ fn transactional_apply_edits_leaves_scene_untouched_on_failure()
     assert_eq!(session.revision, initial_revision);
     assert_eq!(session.draft_input_digest, initial_digest);
     assert!(!session.dirty);
+    Ok(())
+}
+
+#[test]
+fn split_path_operation_accepts_one_axis_only() -> Result<(), Box<dyn std::error::Error>> {
+    let vertical: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "splitPath", "id": "compound", "newId": "left", "cutX": 15
+    }))?;
+    assert_eq!(
+        vertical,
+        SceneEditOperation::SplitPath(ScenePathPartition::Vertical {
+            id: "compound".into(),
+            new_id: "left".into(),
+            cut_x: 15,
+        })
+    );
+    let horizontal: SceneEditOperation = serde_json::from_value(serde_json::json!({
+        "type": "splitPath", "id": "compound", "newId": "upper", "cutY": -4
+    }))?;
+    assert!(matches!(
+        horizontal,
+        SceneEditOperation::SplitPath(ScenePathPartition::Horizontal { cut_y: -4, .. })
+    ));
+    for refused in [
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b"}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1, "cutY": 2}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1.5}),
+        serde_json::json!({"type": "splitPath", "id": "a", "newId": "b", "cutX": 1, "extra": true}),
+    ] {
+        assert!(serde_json::from_value::<SceneEditOperation>(refused).is_err());
+    }
+    // The worker sees the cut exactly as the frontend sent it.
+    assert_eq!(
+        serde_json::to_value(match &vertical {
+            SceneEditOperation::SplitPath(partition) => partition,
+            _ => return Err("not a split".into()),
+        })?,
+        serde_json::json!({"id": "compound", "newId": "left", "cutX": 15})
+    );
+    Ok(())
+}
+
+#[test]
+fn local_edits_refuse_a_split() -> Result<(), Box<dyn std::error::Error>> {
+    let mut session = SceneSession::new();
+    let before = session.revision;
+    let split = SceneEditOperation::SplitPath(ScenePathPartition::Vertical {
+        id: "compound".into(),
+        new_id: "left".into(),
+        cut_x: 15,
+    });
+    let error = session
+        .apply_edits(vec![
+            SceneEditOperation::SetProfile {
+                profile: SceneProfile::Illustration,
+            },
+            split,
+        ])
+        .err()
+        .ok_or("a split mixed with local edits was accepted")?;
+    assert_eq!(error.reason_code(), StudioReasonCode::ProtocolInvalid);
+    assert_eq!(session.revision, before);
     Ok(())
 }
 

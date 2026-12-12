@@ -7,7 +7,7 @@ use super::protocol_dto::{
     SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
 };
 use super::runner::SceneSubprocessResponse;
-use super::types::VectorScene;
+use super::types::{ScenePathPartition, VectorScene};
 use crate::sidecar::scene_artifact::SceneWireProtocol;
 
 const HEADER_LIMIT: usize = 65_536;
@@ -97,7 +97,7 @@ pub(super) fn decode(frame: &[u8]) -> Result<SceneSubprocessResponse, &'static s
     }
     if !matches!(
         header.action.as_str(),
-        "import_svg" | "compile" | "canonicalize"
+        "import_svg" | "compile" | "canonicalize" | "split_path"
     ) {
         return Err("FRAME_ACTION");
     }
@@ -152,6 +152,8 @@ struct Request<'a> {
     dry_run: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     compact_paths: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    split_path: Option<&'a ScenePathPartition>,
 }
 
 pub(super) fn encode(
@@ -160,10 +162,12 @@ pub(super) fn encode(
     scene: Option<&VectorScene>,
     dry_run: Option<bool>,
     compact_paths: Option<bool>,
+    split_path: Option<&ScenePathPartition>,
 ) -> Result<Vec<u8>, &'static str> {
-    let (body, limit) = match (action, svg, scene) {
-        ("import_svg", Some(svg), None) => (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES),
-        ("compile" | "canonicalize", None, Some(scene)) => (
+    let (body, limit) = match (action, svg, scene, split_path) {
+        ("import_svg", Some(svg), None, None) => (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES),
+        ("compile" | "canonicalize", None, Some(scene), None)
+        | ("split_path", None, Some(scene), Some(_)) => (
             serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?,
             SCENE_LIMIT,
         ),
@@ -179,6 +183,7 @@ pub(super) fn encode(
         sha256: format!("{:x}", Sha256::digest(&body)),
         dry_run,
         compact_paths,
+        split_path,
     };
     let header = serde_json::to_vec(&request).map_err(|_| "FRAME_HEADER")?;
     if header.len() > HEADER_LIMIT {
@@ -282,10 +287,47 @@ mod tests {
     fn maximum_svg_request_fits_the_existing_stdin_limit() -> Result<(), Box<dyn std::error::Error>>
     {
         let svg = "z".repeat(MAX_REVIEWED_SVG_BYTES);
-        let frame = encode("import_svg", Some(&svg), None, None, None)?;
+        let frame = encode("import_svg", Some(&svg), None, None, None, None)?;
         assert!(frame.len() <= super::super::runner::MAX_STDIN_BYTES);
         let header = u32::from_be_bytes(frame[..4].try_into()?) as usize;
         assert_eq!(&frame[4 + header..], svg.as_bytes());
+        Ok(())
+    }
+
+    #[test]
+    fn split_request_carries_the_cut_in_the_header() -> Result<(), Box<dyn std::error::Error>> {
+        let scene = VectorScene::default();
+        let partition: ScenePathPartition =
+            serde_json::from_value(json!({"id": "compound", "newId": "left", "cutX": 15}))?;
+        let frame = encode(
+            "split_path",
+            None,
+            Some(&scene),
+            None,
+            Some(false),
+            Some(&partition),
+        )?;
+        let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
+        let header: Value = serde_json::from_slice(&frame[4..4 + header_len])?;
+        assert_eq!(header["action"], "split_path");
+        assert_eq!(header["compactPaths"], false);
+        assert_eq!(
+            header["splitPath"],
+            json!({"id": "compound", "newId": "left", "cutX": 15})
+        );
+        assert_eq!(
+            &frame[4 + header_len..],
+            serde_json::to_vec(&scene)?.as_slice()
+        );
+        // A cut belongs only to a split, and a split needs a cut.
+        assert_eq!(
+            encode("compile", None, Some(&scene), None, None, Some(&partition)).err(),
+            Some("FRAME_ACTION")
+        );
+        assert_eq!(
+            encode("split_path", None, Some(&scene), None, None, None).err(),
+            Some("FRAME_ACTION")
+        );
         Ok(())
     }
 
