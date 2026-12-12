@@ -126,7 +126,7 @@ For the SVG-first illustration roadmap, in this order, each a PR into
      and returns the PNG as a fourth body. The host keeps it for the compiled
      SVG's digest (`SceneState::rasterize_export`), bound to the receipt's
      artboard and the pinned renderer.
-   - **4b, WebP export** (done in code; end-to-end proof pending):
+   - **4b, WebP export** (done):
      - **Burst pin:** the closure pins Burst `staging` after #65, packed
        reproducibly (`6e769ee5…`), and carries its `illustration/derivative`
        entry point. Both pins move to the published release before Nebular
@@ -153,18 +153,66 @@ For the SVG-first illustration roadmap, in this order, each a PR into
        destination folder is still the one chosen.
      - **New command:** `studio_scene_choose_webp_encoder` opens a file picker
        for `magick`. The page gets status through `studio_scene_status`.
-     - **Proof still needed:** the Hikari and Rei Ai exports matching the CLI
-       byte for byte (183,954 and 300,988 bytes). ImageMagick needs a writable
-       temporary folder, which the development sandbox doesn't provide, so this
-       runs on the desktop.
+     - **Proof** (December 12, on the desktop): the Hikari and Rei Ai exports
+       match the Burst CLI's receipts byte for byte (180,038 and 300,988
+       bytes), and so do their full-size PNGs. ImageMagick needs a writable
+       temporary folder, which the development sandbox doesn't provide, so
+       this check runs outside it.
 
 Steps 1 to 3 don't depend on the WebP export. The native GUI checks
 (native picker, Ventura) remain attended checks after each step.
 
 Materials and the illustration panel belong to the independent-capabilities
-roadmap, whose units release separately. They're not needed for this
-roadmap. Whether they ship in this cycle's Nebular release is a separate
-decision; if they do, each is its own port in the same style.
+roadmap. On December 12 the maintainer decided both ship in this cycle's
+Nebular release. Neither can be ported on its own: each needs a change in
+another public repository first.
+
+5. **Illustration panel.** The panel opens an illustration carrier folder,
+   lists its derivatives and previews one (`studio_select_illustration`,
+   `studio_illustration_preview`). It talks to the Burst sidecar over studio
+   protocol 1.3, which adds `illustration.open` and
+   `illustration.preview.get`. Public Nebular negotiates at most 1.2.
+   - **5a, Burst:** studio protocol 1.3. Burst's illustration library
+     (`src/illustration/`) is already public; what's missing is the
+     service-protocol layer: `illustration-registry.ts` (378 lines), changes
+     to `server.ts`, `session.ts`, `v1-types.ts`, `v1-validate.ts` and
+     `v1-registry.ts` (about 300 lines), and the 1.3 inventory, request and
+     result schemas with their examples. Sessions that negotiate 1.2 or
+     lower behave exactly as before.
+   - **5b, Nebular:** the host negotiates up to 1.3 and requires a valid
+     illustration capability only at 1.3; the sidecar artifact check learns
+     the 1.3 protocol files; the illustration protocol, supervisor and
+     commands (about 1,280 lines of Rust); the panel, bridge and preview
+     (about 830 lines of TypeScript) with its fixtures; and the smoke driver.
+     The Burst pin moves to an archive with 5a.
+6. **Materials.** The Application Theme lab compiles a paired profile's
+   material settings (panel and border opacity, blur, saturation, and whether
+   to keep transparency when the system asks to reduce it) into Solar Sail
+   material output and previews it.
+   - **The profile change comes first.** The maintained Solar Sail adds an
+     optional `material` group to `tf-paired-profile-v2`, with `light` and
+     `dark` entries. The public profile, whose core now lives in Odysseus,
+     has no such group, and its validators reject unknown keys, so released
+     Sail 0.3.0 and Loom 0.5.0 would refuse a profile that uses it.
+   - **Decision (December 12):** `material` becomes an optional group in
+     `tf-paired-profile-v2`; the schema name doesn't change. Profiles
+     without it stay valid everywhere. A profile that uses it needs Sail
+     0.4.0 and Loom 0.6.0 or later; older engines reject it with their
+     unknown-key error.
+   - **6a, Odysseus:** the optional `material` group in the paired-v2 core,
+     its validator and its golden vectors. Profiles without it are
+     byte-identical to today.
+   - **6b, Solar Sail:** the material compiler, emitter, validator and types
+     (about 740 lines) and `compilePairedV2SolarMaterial` (434 lines), on
+     the vendored Odysseus. Loom accepts the group and ignores it, since
+     Starlight has no material target yet.
+   - **6c, Nebular:** the material compile adapter (571 lines), the
+     admission and route tools with their parser closure (about 1,700
+     lines), `app_theme` host changes, the `studio_app_theme_paired_material_compile`
+     command and permission, the Application Theme lab controls and the
+     smoke driver. The Sail pin moves to an archive with 6b.
+
+Steps 5 and 6 are independent of each other, so either can go first.
 
 ## What would make this plan wrong
 
