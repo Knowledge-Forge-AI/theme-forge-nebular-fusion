@@ -3,8 +3,8 @@
 // identity and target and so cannot be committed in the tree it describes
 // (docs/specs/dense-scene-production-build.md).
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DENSE_CLOSURE_SCHEMA, DENSE_SCENE_DIR, checkClosureFiles, inventory, readDensePins } from "./dense-scene-build.mjs";
@@ -18,6 +18,51 @@ const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function ensure(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+const MAX_MEMBERS = 256;
+const MAX_UNPACKED = 16 * 1024 * 1024;
+
+/**
+ * Unpacks the closure tarball with Node alone, so builds need no other tool. Only regular files
+ * (with optional PAX path records) are accepted; the receipt check afterwards covers every byte.
+ * @param {Buffer} archive @param {string} root
+ */
+export async function extractClosure(archive, root) {
+  const tar = gunzipSync(archive, { maxOutputLength: MAX_UNPACKED });
+  const field = (block, start, length) => block.subarray(start, start + length).toString("utf8").replace(/\0.*$/su, "");
+  const files = [];
+  const seen = new Set();
+  let offset = 0;
+  let paxPath;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every(byte => byte === 0)) break;
+    const size = Number.parseInt(field(header, 124, 12).trim() || "0", 8);
+    const type = String.fromCharCode(header[156] || 48);
+    ensure(Number.isSafeInteger(size) && size >= 0 && offset + 512 + size <= tar.length, "dense Scene closure archive is truncated");
+    const body = tar.subarray(offset + 512, offset + 512 + size);
+    offset += 512 + Math.ceil(size / 512) * 512;
+    if (type === "x") {
+      const record = /(?:^|\n)\d+ path=([^\n]*)\n/u.exec(body.toString("utf8"));
+      paxPath = record?.[1];
+      continue;
+    }
+    ensure(type === "0", "dense Scene closure member is not a regular file");
+    const prefix = field(header, 345, 155);
+    const name = paxPath ?? (prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100));
+    paxPath = undefined;
+    ensure(/^[a-zA-Z0-9@._/-]+$/u.test(name) && !name.split("/").some(part => part === "" || part === "." || part === ".."),
+      `dense Scene closure member name refused: ${name}`);
+    ensure(!seen.has(name.toLowerCase()) && files.length < MAX_MEMBERS, "dense Scene closure member refused");
+    seen.add(name.toLowerCase());
+    files.push([name, body]);
+  }
+  await mkdir(root, { recursive: false });
+  for (const [name, body] of files) {
+    await mkdir(dirname(join(root, name)), { recursive: true });
+    await writeFile(join(root, name), body, { flag: "wx", mode: 0o644 });
+  }
 }
 
 /** Reads the committed closure receipt and checks it against the pins and the archive bytes. */
@@ -53,21 +98,7 @@ export async function prepareDenseSceneInput({ studioRoot, sourceIdentity, targe
   const { receipt, archivePath } = await readDenseClosure(studioRoot);
   await mkdir(work, { recursive: false });
   const root = join(work, "closure");
-  execFileSync("python3", ["-I", "-c", String.raw`
-import pathlib,sys,tarfile
-p=pathlib.Path(sys.argv[2]);p.mkdir(parents=False,exist_ok=False)
-with tarfile.open(sys.argv[1],'r:gz') as t:
- members=t.getmembers();seen=set()
- for m in members:
-  parts=m.name.split('/')
-  if any(x in ('','.','..') for x in parts) or '\\' in m.name or not m.isfile(): raise ValueError('invalid closure member')
-  key=m.name.casefold()
-  if key in seen or len(seen)>=256: raise ValueError('closure member refused')
-  seen.add(key)
- for m in members:
-  target=p.joinpath(*m.name.split('/'));target.parent.mkdir(parents=True,exist_ok=True)
-  with t.extractfile(m) as source,target.open('xb') as out: out.write(source.read())
-`, archivePath, root], { stdio: "pipe", timeout: 30_000 });
+  await extractClosure(await readFile(archivePath), root);
   const files = await inventory(root);
   ensure(JSON.stringify(files) === JSON.stringify(receipt.files), "dense Scene closure contents differ from its receipt");
   const manifestText = JSON.stringify({

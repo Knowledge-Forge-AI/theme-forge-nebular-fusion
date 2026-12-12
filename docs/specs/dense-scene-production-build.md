@@ -1,7 +1,8 @@
 # Production dense Scene build
 
 Status: draft, December 11, 2026. Both decisions are made. Requirements 1, 2,
-3 and 5 are implemented (see Implementation); 4 and 6 are not.
+3 and 5 are implemented, and 4 is implemented for source builds (see
+Implementation). The release-candidate route and requirement 6 remain.
 
 ## Context
 
@@ -137,10 +138,45 @@ Done on `claude/dense-scene-production`:
   code. Set `NEBULAR_DENSE_ARCHIVES` to a directory of the pinned archives
   to also check that the builder reproduces the committed closure.
 
-Not done yet: requirement 4 (the dense input in `build-app.mjs`,
-`source-prepare-resources.mjs`, the native release-candidate workflow and
-`nix-source`, replacing the stock route) and requirement 6 (building every
-release target).
+- **Source builds use it by default:** `createBuildInputs` derives the
+  framed Scene input from the committed closure whenever the source tree
+  carries `tools/dense-scene/closure.json` and no explicit `framedScene` is
+  given. That covers `build-app.mjs`, `source-prepare-resources.mjs` and
+  `nix-source`, which all take the build-input document. A broken closure
+  fails the build. A source without the closure keeps the stock route,
+  which is removed after the first dense release. The per-build input
+  unpacks the closure with Node alone, so builds need no `python3`.
+  `framedSceneWork` in the build observations chooses where the input is
+  unpacked; the default is the system temporary directory.
+
+### Not done yet
+
+- **The release-candidate route.** `native-rc.yml` (and the matching steps
+  in `ci.yml` and `native-pypi-runtime.yml`) prepare the stock worker
+  directly with `tools/scene-prepare.mjs prepare` on
+  `authenticated-inputs/scene-tarball/scene-input.tgz`. It doesn't build
+  through build inputs, so it has no source candidate identity, and the
+  framed binding is tied to one. It needs a decision:
+  - **(Recommended) Build release candidates through build inputs:** run
+    `create-build-inputs.mjs` and `source-prepare-resources.mjs` in the
+    workflow, as source builds do. One route, and release candidates get
+    the dense worker by default.
+  - **Give the release route its own source seal:** seal the checkout as a
+    source candidate in the workflow and add a CLI that prepares the framed
+    payload from it. Two routes stay in use.
+
+  Either way it's workflow work, together with the Burst 0.8.0 rebind:
+  `tools/rc-payloads.mjs`, `protocol/scene-workbench-v1/payload-binding.json`
+  and `authenticated-inputs/scene-tarball/` describe the stock worker and
+  retire with it.
+- **Requirement 6:** building every release target.
+- **CI doesn't run the tool test scripts.** `tools/build-inputs-tests.mjs`,
+  `tools/source-resource-tests.mjs` and `tools/resource-preparation-tests.mjs`
+  aren't run by any workflow; CI runs `npm test` (vitest), `sidecar:test` and
+  the Tauri build. The dense default's own test is in
+  `build-inputs-tests.mjs`. Adding `node --test` for these to CI is workflow
+  work; locally the resource suites fail on tests that need prepared
+  payloads, the same ones on `staging` and this branch.
 
 ## Out of scope here
 

@@ -1,11 +1,14 @@
 // Materialize authority from explicit producer observations, never Git or PATH.
-import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { COMPONENTS, TOOLCHAINS, validateBuildInputs, verifySourceTree } from "./build-inputs.mjs";
 import { digest, inventoryTree, seal, sourceResourcePlans } from "./candidate-provenance.mjs";
 import { createBuildSettings } from "./build-settings.mjs";
 import { defaultSnapshotReader } from "./fs-snapshot.mjs";
+import { prepareDenseSceneInput } from "./dense-scene-input.mjs";
 
 /** @typedef {typeof defaultSnapshotReader} SnapshotReader */
 /** @typedef {Awaited<ReturnType<typeof validateBuildInputs>>} ValidatedBuildInputs */
@@ -27,6 +30,7 @@ import { defaultSnapshotReader } from "./fs-snapshot.mjs";
  * execution?: { environment?: Record<string, string>, cargoConfig?: string, cargoHome?: string, npmCache?: string, frontendModules?: string, previewModules?: string, cwd?: string },
  * embeddedRuntime?: string,
  * framedScene?: BuildInputs["framedScene"],
+ * framedSceneWork?: string,
  * }} BuildObservations */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -146,6 +150,15 @@ export async function createBuildInputs(spec, { reader = defaultSnapshotReader }
     };
   }
   if (Object.hasOwn(spec, "framedScene")) inputs.framedScene = spec.framedScene;
+  else if (existsSync(join(spec.sourceRoot, "tools/dense-scene/closure.json"))) {
+    // A source that carries the dense Scene closure builds the dense worker
+    // (docs/specs/dense-scene-production-build.md). The closure is part of the
+    // verified source tree; its per-build input names this source and target.
+    const parent = await mkdtemp(join(spec.framedSceneWork ?? tmpdir(), "nebular-dense-scene-"));
+    inputs.framedScene = await prepareDenseSceneInput({
+      studioRoot: spec.sourceRoot, sourceIdentity: source.identity, target: spec.target, work: join(parent, "input"),
+    });
+  }
   await validateBuildInputs(inputs);
   return inputs;
 }
