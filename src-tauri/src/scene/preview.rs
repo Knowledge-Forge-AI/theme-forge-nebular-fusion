@@ -44,15 +44,40 @@ impl std::fmt::Debug for SceneExportRaster {
     }
 }
 
+/// The WebP output size for an export raster: the artboard size, or a
+/// smaller requested width whose height keeps the artboard's exact ratio.
+pub(crate) fn webp_export_dimensions(
+    width: u32,
+    height: u32,
+    requested_width: Option<u32>,
+) -> Option<(u32, u32)> {
+    if !(1..=MAX_EXPORT_EDGE).contains(&width)
+        || !(1..=MAX_EXPORT_EDGE).contains(&height)
+        || u64::from(width) * u64::from(height) > MAX_EXPORT_PIXELS
+    {
+        return None;
+    }
+    let output = requested_width.unwrap_or(width);
+    if !(1..=width).contains(&output) {
+        return None;
+    }
+    let numerator = u64::from(height) * u64::from(output);
+    let width = u64::from(width);
+    if numerator % width != 0 {
+        return None;
+    }
+    u32::try_from(numerator / width)
+        .ok()
+        .map(|height| (output, height))
+}
+
 /// Accepts a worker raster only at the receipt's artboard size, within the
 /// export bounds, for the receipt's SVG and the pinned renderer.
 pub(super) fn decode_export_raster(
     raster: SceneRasterPreview,
     receipt: &SceneReceiptDto,
 ) -> Option<SceneExportRaster> {
-    if !(1..=MAX_EXPORT_EDGE).contains(&raster.width)
-        || !(1..=MAX_EXPORT_EDGE).contains(&raster.height)
-        || u64::from(raster.width) * u64::from(raster.height) > MAX_EXPORT_PIXELS
+    if webp_export_dimensions(raster.width, raster.height, None).is_none()
         || f64::from(raster.width) != receipt.artboard.width
         || f64::from(raster.height) != receipt.artboard.height
     {
@@ -100,6 +125,20 @@ pub(super) const PREVIEW_TEST_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn responsive_webp_preserves_the_artboard_ratio_and_bounds() {
+        assert_eq!(webp_export_dimensions(1024, 1536, None), Some((1024, 1536)));
+        assert_eq!(
+            webp_export_dimensions(1024, 1536, Some(512)),
+            Some((512, 768))
+        );
+        assert_eq!(webp_export_dimensions(1024, 1536, Some(513)), None);
+        assert_eq!(webp_export_dimensions(1024, 1536, Some(1025)), None);
+        assert_eq!(webp_export_dimensions(1024, 1536, Some(0)), None);
+        assert_eq!(webp_export_dimensions(16_385, 1, None), None);
+        assert_eq!(webp_export_dimensions(16_384, 1_025, None), None);
+    }
 
     #[test]
     fn validates_png_content_extent_and_provenance() -> Result<(), base64::DecodeError> {

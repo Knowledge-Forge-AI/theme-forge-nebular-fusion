@@ -144,8 +144,17 @@ pub fn run() {
                 theme_lab::runner::ThemeLabRunner::discover(&resource, &executable);
             let theme_lab_state = state::theme_lab::ThemeLabState::new(theme_lab_runner);
             app.manage(theme_lab_state);
-            app.manage(state::scene::SceneState::new(
+            let scene_preferences = match smoke_request.as_ref() {
+                Some(smoke) => Some(smoke.directory().join("scene-preferences")),
+                None => app
+                    .path()
+                    .app_config_dir()
+                    .ok()
+                    .map(|directory| directory.join("scene-preferences")),
+            };
+            app.manage(state::scene::SceneState::with_webp_settings(
                 scene::runner::SceneRunner::discover(&resource, &executable),
+                scene_preferences,
             ));
             let app_theme_runner =
                 app_theme::runner::AppThemeRunner::discover(&resource, &executable);
@@ -237,6 +246,7 @@ pub fn run() {
             commands::scene::studio_scene_save_apply,
             commands::scene::studio_scene_export_plan,
             commands::scene::studio_scene_export_apply,
+            commands::scene::studio_scene_choose_webp_encoder,
             commands::scene::studio_scene_bind_tokens,
             commands::scene_packet::studio_scene_brief_create,
             commands::scene_packet::studio_scene_packet_import,
@@ -460,6 +470,7 @@ mod tests {
                 "studio_scene_save_apply",
                 "studio_scene_export_plan",
                 "studio_scene_export_apply",
+                "studio_scene_choose_webp_encoder",
                 "studio_scene_bind_tokens",
                 "studio_scene_brief_create",
                 "studio_scene_packet_import",

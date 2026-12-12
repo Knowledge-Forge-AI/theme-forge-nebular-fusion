@@ -69,7 +69,7 @@ function run(closure, input) {
 describe("committed dense Scene closure", () => {
   it("matches its pins, its receipt and the adapter sources", async () => {
     const { receipt } = await readDenseClosure(studioRoot);
-    expect(receipt.fileCount).toBe(98);
+    expect(receipt.fileCount).toBe(102);
     expect(receipt.files.map((file) => file.path)).toContain("bin/scene-engine.mjs");
   });
 
@@ -92,7 +92,7 @@ describe("committed dense Scene closure", () => {
     });
     expect(readFileSync(join(root, "closure.tgz"))).toEqual(readFileSync(join(studioRoot, DENSE_SCENE_DIR, "closure.tgz")));
     expect(readFileSync(join(root, "closure.json"), "utf8")).toBe(readFileSync(join(studioRoot, DENSE_SCENE_DIR, "closure.json"), "utf8"));
-    expect(result.fileCount).toBe(98);
+    expect(result.fileCount).toBe(102);
   });
 });
 
@@ -102,7 +102,7 @@ describe("per-build dense Scene input", () => {
       const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target, work: join(root, target) });
       const manifest = JSON.parse(readFileSync(input.manifest, "utf8"));
       expect(manifest).toMatchObject({ schema: "tfsb.nebular-framed-scene-input-v1", sourceIdentity: source, target });
-      expect(manifest.files).toHaveLength(98);
+      expect(manifest.files).toHaveLength(102);
       expect(input.manifestSha256).toBe(sha256(readFileSync(input.manifest)));
     }
   });
@@ -123,7 +123,7 @@ describe("per-build dense Scene input", () => {
       inputsRoot: input.root, destination, node, manifest: readFileSync(input.manifest), expectedSha256: input.manifestSha256,
       sourceIdentity: source, nixRuntime,
     });
-    expect(receipt.fileCount).toBe(99);
+    expect(receipt.fileCount).toBe(103);
     expect(receipt.coreArchiveSha256).toBe(input.coreArchiveSha256);
     await expect(verifyFramedScenePayload(destination, receipt, source, { nixRuntime })).resolves.toBe(receipt);
   });
@@ -249,5 +249,44 @@ describe("dense Scene adapter", () => {
     expect(codes(frame({ version: 1, action: "rasterize_svg", length: body.length, sha256: sha256(body) }, body))).toEqual(["SCENE_FRAME_INVALID"]);
     expect(codes(frame({ version: 1, action: "compile", length: 8 * 1024 * 1024 + 1, sha256: sha256(body) }, body)))
       .toEqual(["SCENE_FRAME_FIELD_LIMIT"]);
+  });
+});
+
+describe("dense Scene WebP helper", () => {
+  // Set to an ImageMagick 7 `magick` to check inspection against a real install.
+  const magick = process.env.NEBULAR_TEST_MAGICK;
+
+  let prepared;
+  beforeEach(async () => {
+    prepared = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
+  });
+
+  async function helper(args, input = "") {
+    const result = spawnSync(process.execPath, [join(prepared.root, "bin/scene-webp-worker.mjs"), ...args], { input, cwd: prepared.root, timeout: 60_000 });
+    expect(result.status).toBe(0);
+    return JSON.parse(result.stdout.toString("utf8"));
+  }
+
+  it("refuses malformed requests before touching any executable", async () => {
+    expect(await helper(["inspect", "relative/magick"])).toEqual({ ok: false, code: "REQUEST_INVALID" });
+    expect(await helper(["inspect"])).toEqual({ ok: false, code: "REQUEST_INVALID" });
+    expect(await helper(["/usr/bin/magick", "not-a-digest", "4", "2", `sha256:${"0".repeat(64)}`, "3"], Buffer.from([1, 2, 3])))
+      .toEqual({ ok: false, code: "REQUEST_INVALID" });
+  });
+
+  it("reports a missing install as unavailable", async () => {
+    const missing = await helper(["inspect", "/nebular-missing/magick"]);
+    expect(missing).toMatchObject({ ok: true, available: false, code: "DERIVATIVE_PROCESSOR_UNAVAILABLE" });
+    expect(typeof missing.reason).toBe("string");
+    // Only an executable named magick is ever run.
+    expect(await helper(["inspect", "/usr/bin/env"])).toMatchObject({ ok: true, available: false, code: "DERIVATIVE_PROCESSOR_UNTRUSTED" });
+  });
+
+  it.runIf(magick)("names a real ImageMagick 7 install by digest and version", async () => {
+    const found = await helper(["inspect", magick]);
+    expect(found).toMatchObject({ ok: true, available: true });
+    expect(found.sha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    expect(found.version).toMatch(/^7\.[0-9]/u);
+    expect(found.path).toBe(realpathSync(magick));
   });
 });

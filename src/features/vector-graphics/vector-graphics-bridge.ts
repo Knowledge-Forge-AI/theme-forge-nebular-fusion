@@ -48,6 +48,7 @@ import type {
   SceneSelectionResponse,
   SceneStatusRequest,
   SceneStatusResponse,
+  SceneWebpEncoderStatus,
   SceneTokenBindRequest,
   SceneVerificationResponse,
   SceneVerifyRequest,
@@ -72,6 +73,7 @@ export const SCENE_COMMANDS = {
   saveApply: "studio_scene_save_apply",
   exportPlan: "studio_scene_export_plan",
   exportApply: "studio_scene_export_apply",
+  chooseWebpEncoder: "studio_scene_choose_webp_encoder",
   bindTokens: "studio_scene_bind_tokens",
   briefCreate: "studio_scene_brief_create",
   packetImport: "studio_scene_packet_import",
@@ -969,6 +971,7 @@ export function validateStatusResponse(value: unknown): SceneStatusResponse {
       "draftInputDigest",
       "tokenSnapshotId",
       "hasCompiledSvg",
+      "webpEncoder",
       "compiledSvgDigest",
       "retainedSavePlan",
       "retainedExportPlan",
@@ -988,6 +991,7 @@ export function validateStatusResponse(value: unknown): SceneStatusResponse {
     draftInputDigest: expectString(obj.draftInputDigest, "status.draftInputDigest"),
     tokenSnapshotId: typeof obj.tokenSnapshotId === "string" ? expectString(obj.tokenSnapshotId, "status.tokenSnapshotId") : undefined,
     hasCompiledSvg: expectBoolean(obj.hasCompiledSvg, "status.hasCompiledSvg"),
+    webpEncoder: obj.webpEncoder !== undefined ? validateWebpEncoderStatus(obj.webpEncoder) : undefined,
     compiledSvgDigest: typeof obj.compiledSvgDigest === "string" ? expectString(obj.compiledSvgDigest, "status.compiledSvgDigest") : undefined,
     retainedSavePlan: expectBoolean(obj.retainedSavePlan, "status.retainedSavePlan"),
     retainedExportPlan: expectBoolean(obj.retainedExportPlan, "status.retainedExportPlan"),
@@ -995,6 +999,26 @@ export function validateStatusResponse(value: unknown): SceneStatusResponse {
     diagnostics: validateDiagnostics(obj.diagnostics),
     scene: obj.scene !== undefined ? validateScene(obj.scene) : undefined,
   };
+}
+
+const WEBP_ENCODER_STATES = ["ready", "missing", "refused", "unsupported"] as const;
+
+export function validateWebpEncoderStatus(value: unknown): SceneWebpEncoderStatus {
+  const obj = expectClosedObject(value, ["state", "chosen", "version", "message"], "WebP encoder status");
+  const state = WEBP_ENCODER_STATES.find(candidate => candidate === obj.state);
+  if (state === undefined) throw new VectorGraphicsValidationError("Invalid WebP encoder state");
+  const version = obj.version === undefined ? undefined : expectString(obj.version, "webpEncoder.version", 64);
+  if (version !== undefined && !/^[0-9A-Za-z.+-]+$/u.test(version)) throw new VectorGraphicsValidationError("Invalid WebP encoder version");
+  const result: SceneWebpEncoderStatus = {
+    state,
+    chosen: expectBoolean(obj.chosen, "webpEncoder.chosen"),
+    version,
+    message: obj.message === undefined ? undefined : expectString(obj.message, "webpEncoder.message", 512),
+  };
+  if ((state === "ready") !== (version !== undefined) || (state === "ready") === (result.message !== undefined)) {
+    throw new VectorGraphicsValidationError("Inconsistent WebP encoder status");
+  }
+  return result;
 }
 
 export function validateDisposeResponse(value: unknown): SceneDisposeResponse {
@@ -1230,6 +1254,11 @@ export class TauriVectorGraphicsBridge implements VectorGraphicsBridge {
     boundSceneRequest(request);
     const raw = await invoke(SCENE_COMMANDS.exportPlan, { request });
     return validatePlanResponse(raw);
+  }
+
+  async chooseWebpEncoder(): Promise<SceneWebpEncoderStatus> {
+    const raw = await invoke(SCENE_COMMANDS.chooseWebpEncoder);
+    return validateWebpEncoderStatus(raw);
   }
 
   async exportApply(request: SceneApplyRequest): Promise<ScenePublicationResponse> {

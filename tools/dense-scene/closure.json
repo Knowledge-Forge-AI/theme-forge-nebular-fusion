@@ -1,17 +1,17 @@
 {
   "schema": "nebular-dense-scene-closure-v1",
   "archive": {
-    "bytes": 1397481,
-    "sha256": "2026502109ed4f631b39aea779c2dddbd4327db7bf5fddbff2bf464f1ed7a16c"
+    "bytes": 1413151,
+    "sha256": "aedf4b4c9d8a9fc1ff63becbdd418c9cd30014ba6993a30ec7c4166c5c85538a"
   },
-  "coreArchiveSha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe",
+  "coreArchiveSha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d",
   "inputs": [
     {
       "key": "core",
       "package": "@knowledge-forge-ai/theme-forge-stellar-burst",
       "version": "0.7.0",
-      "bytes": 754781,
-      "sha256": "903ec2bd4036fd969e8ec4384e2dc8503a2cb299c23d7f0a0dfa1d04f581cfbe"
+      "bytes": 756495,
+      "sha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d"
     },
     {
       "key": "raster",
@@ -49,8 +49,8 @@
       "sha256": "4ac8392f1918c22a4366be19047cf53aa42646077d4c711b2ef73263beefb172"
     }
   ],
-  "fileCount": 98,
-  "bytes": 4460667,
+  "fileCount": 102,
+  "bytes": 4535345,
   "files": [
     {
       "path": "bin/scene-batch.js",
@@ -61,6 +61,11 @@
       "path": "bin/scene-engine.mjs",
       "bytes": 10378,
       "sha256": "58d87be68c9fdea171deaca418112e72f1fa9330c76372f3bfec046d16cb8bba"
+    },
+    {
+      "path": "bin/scene-webp-worker.mjs",
+      "bytes": 5245,
+      "sha256": "ad3a3cbed65a0f3533949556428108bf8e3f2f0255bf7b9ed6c302a959208c9e"
     },
     {
       "path": "node_modules/@knowledge-forge-ai/tfsb-raster-resvg/COMMERCIAL-LICENSE.md",
@@ -131,6 +136,21 @@
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/digests.js",
       "bytes": 1375,
       "sha256": "66f632dd1a092c7b9d424adda85a909069860a52dd79130ac5c800e20baff528"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/illustration/area-resample.js",
+      "bytes": 4028,
+      "sha256": "329e5b87a20b9145cebe5281d55da8e30b3e749f1b1adda94e40c304bd0ec606"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/illustration/derivative.js",
+      "bytes": 64384,
+      "sha256": "69cd8190250273c34c911cfe1757ae4b8ef7f22721ef0b2339cb7c81a2e93c5f"
+    },
+    {
+      "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/illustration/privacy.js",
+      "bytes": 951,
+      "sha256": "042cc8763337f1632fe9f1b0883d528340ea5e0e1770d545aecd0639dd5e6e71"
     },
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/dist/path-number.js",
@@ -244,8 +264,8 @@
     },
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
-      "bytes": 200,
-      "sha256": "38235c7ca68c0cb0f1e8dec0226504b180ebf256ae869ca74b7992cfdb67762a"
+      "bytes": 270,
+      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
