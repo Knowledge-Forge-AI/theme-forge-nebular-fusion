@@ -35,6 +35,11 @@ import { ExchangePanel } from "./ExchangePanel";
 
 type ActiveTab = "canvas" | "layers" | "inspector" | "artboard" | "exchange";
 
+function suggestionContext(expected: SceneExpected): string {
+  return JSON.stringify([expected.sessionId, expected.revision, expected.draftInputDigest,
+    expected.sourceId, expected.tokenSnapshotId, expected.engineIdentity]);
+}
+
 function sanitizeErrorMessage(err: unknown, fallback = "An unexpected error occurred"): string {
   if (!err) return fallback;
   if (err instanceof Error) {
@@ -513,6 +518,23 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
     void applyEditOperations([{ type: "moveElement", id: elem.id, newIndex: index + 1 }]);
     setSelectedLayerIndex(index + 1);
   };
+
+  const suggestionExpected = editQueueRef.current?.getExpected();
+  const cutSuggestionBasis = suggestionExpected && suggestionContext(suggestionExpected);
+  const findPathSplits = async (pathId: string) => {
+    const queue = editQueueRef.current;
+    const expected = queue?.getExpected();
+    if (!bridge.suggestPathSplits || !queue || !expected || selectedElement?.id !== pathId
+        || expected.sessionId !== sessionId || expected.revision !== revision
+        || expected.draftInputDigest !== draftInputDigest
+        || suggestionContext(expected) !== cutSuggestionBasis) return null;
+
+    const suggestions = await bridge.suggestPathSplits({ expected, pathId });
+    const current = queue.getExpected();
+    if (queue !== editQueueRef.current || suggestionContext(current) !== cutSuggestionBasis) return null;
+    return suggestions;
+  };
+
 
   const handleUpdateElement = (updated: SceneElement) => {
     if (!updated.id) return;
@@ -1062,6 +1084,8 @@ export function VectorGraphicsLab({ bridge: bridgeProp, projectHandle }: VectorG
                   onReplaceGroup={handleReplaceGroup}
                   onEditChildGroup={applyGroupOperation}
                   onSplitPath={scene.profile === "illustration" && !scene.layout?.length ? applyGroupOperation : undefined}
+                  suggestionBasis={cutSuggestionBasis}
+                  onSuggestPathSplits={bridge.suggestPathSplits ? findPathSplits : undefined}
                   definitions={scene.definitions}
                   onUpdateDefinitions={handleUpdateDefinitions}
                 />

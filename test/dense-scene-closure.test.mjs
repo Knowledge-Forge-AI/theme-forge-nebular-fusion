@@ -180,6 +180,32 @@ describe("dense Scene adapter", () => {
     expect(compiled.header.diagnostics.map((d) => d.code)).toEqual(["SCENE_FRAME_INVALID"]);
   });
 
+  it("answers a suggestion request with one compact JSON reply", async () => {
+    const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
+    const compound = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16" viewBox="0 0 32 16">'
+      + '<path id="compound" d="M0 0H9V10H0Z M20 0H29V10H20Z" fill="#101010"/></svg>';
+    const scene = run(input.root, request(input.root, "import_svg", compound)).canonical;
+    const reply = (extra) => {
+      const result = spawnSync(process.execPath, [join(input.root, "bin/scene-batch.js")], {
+        input: request(input.root, "suggest_path_splits", scene, extra), cwd: input.root, timeout: 60_000,
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout.length).toBeLessThanOrEqual(8 * 1024);
+      return JSON.parse(result.stdout.toString("utf8"));
+    };
+
+    const found = reply({ suggestPathId: "compound" });
+    expect(found).toMatchObject({ status: "success", action: "suggest_path_splits", valid: true, diagnostics: [] });
+    expect(found.suggestions.pathId).toBe("compound");
+    expect(found.suggestions.vertical.available).toBe(1);
+    expect(found.suggestions.vertical.candidates[0]).toMatchObject({ beforeContours: 1, afterContours: 1 });
+    expect(found.suggestions.horizontal).toEqual({ available: 0, candidates: [] });
+
+    expect(reply({ suggestPathId: "missing" }).diagnostics.map((d) => d.code)).toEqual(["SCENE_SUGGESTION_PATH_UNAVAILABLE"]);
+    expect(reply({}).diagnostics.map((d) => d.code)).toEqual(["SCENE_REQUEST_INVALID"]);
+    expect(reply({ suggestPathId: "compound", compactPaths: true }).diagnostics.map((d) => d.code)).toEqual(["SCENE_REQUEST_INVALID"]);
+  });
+
   it("refuses malformed frames", async () => {
     const input = await prepareDenseSceneInput({ studioRoot, sourceIdentity: source, target: host ?? "aarch64-apple-darwin", work: join(root, "input") });
     const codes = (bytes) => run(input.root, bytes).header.diagnostics.map((d) => d.code);

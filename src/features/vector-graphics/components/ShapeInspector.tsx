@@ -11,6 +11,7 @@ import type {
   Presentation,
   SceneDefinitions,
   SceneElement,
+  ScenePathSuggestions,
   SplitPathOperation,
   TransformOperation,
 } from "../types";
@@ -26,6 +27,8 @@ export interface ShapeInspectorProps {
   onEditChildGroup?: ((operation: ChildGroupOperation) => Promise<boolean>) | undefined;
   /** Resolves false when Studio refuses the cut; the form then keeps its inputs. */
   onSplitPath?: ((operation: SplitPathOperation) => Promise<boolean>) | undefined;
+  suggestionBasis?: string | undefined;
+  onSuggestPathSplits?: ((pathId: string) => Promise<ScenePathSuggestions | null>) | undefined;
   definitions?: SceneDefinitions | undefined;
   onUpdateDefinitions?: ((definitions: SceneDefinitions) => void) | undefined;
 }
@@ -279,13 +282,67 @@ function ChildGroupEditor({ group, parentGroupId, onEdit }: {
     </fieldset>
   );
 }
-function PathPartitionEditor({ pathId, onApply }: {
+
+const OUTDATED_CUT_SUGGESTIONS = "The scene changed. Find cut suggestions again.";
+const UNAVAILABLE_CUT_SUGGESTIONS = "Cut suggestions are unavailable. You can still enter a cut manually.";
+
+function cutSuggestionFailure(error: unknown): string {
+  if (typeof error === "object" && error !== null &&
+      "schemaVersion" in error && error.schemaVersion === 1 && "reasonCode" in error) {
+    switch (error.reasonCode) {
+      case "request-busy":
+      case "sidecar-busy":
+        return "The scene worker is busy. Try again when the current operation finishes.";
+      case "stale":
+      case "context-stale":
+        return OUTDATED_CUT_SUGGESTIONS;
+    }
+  }
+  return UNAVAILABLE_CUT_SUGGESTIONS;
+}
+
+function PathPartitionEditor({ pathId, onApply, suggestionBasis, onSuggest }: {
   pathId: string;
   onApply: (request: SplitPathOperation) => Promise<boolean>;
+  suggestionBasis: string | undefined;
+  onSuggest: ShapeInspectorProps["onSuggestPathSplits"];
 }) {
   const fieldsId = React.useId();
   const [axis, setAxis] = React.useState<"x" | "y">("x");
-  const [cut, setCut] = React.useState("");
+  const [manualCut, setManualCut] = React.useState("");
+  const [suggestedCut, setSuggestedCut] = React.useState<{ basis: string; value: string } | null>(null);
+  const [lookup, setLookup] = React.useState<{ basis: string; result: ScenePathSuggestions } | null>(null);
+  const [lookupNotice, setLookupNotice] = React.useState<{ basis: string; text: string } | null>(null);
+  const lookupInFlight = React.useRef(false);
+  const [lookingUp, setLookingUp] = React.useState(false);
+  const cut = suggestedCut && suggestedCut.basis === suggestionBasis ? suggestedCut.value : manualCut;
+  const currentLookup = lookup && lookup.basis === suggestionBasis ? lookup : null;
+  const suggestions = currentLookup?.result[axis === "x" ? "vertical" : "horizontal"];
+  const currentNotice = lookupNotice?.basis === suggestionBasis ? lookupNotice : null;
+  const lastLookupBasis = lookupNotice?.basis ?? lookup?.basis;
+  const outdatedLookup = lastLookupBasis !== undefined && lastLookupBasis !== suggestionBasis;
+
+  function setCut(value: string) {
+    setSuggestedCut(null);
+    setManualCut(value);
+  }
+
+  async function findCuts() {
+    if (!onSuggest || suggestionBasis === undefined || lookupInFlight.current || pending) return;
+    lookupInFlight.current = true;
+    setLookingUp(true);
+    setLookupNotice(null);
+    try {
+      const result = await onSuggest(pathId);
+      if (result) setLookup({ basis: suggestionBasis, result });
+      else setLookupNotice({ basis: suggestionBasis, text: UNAVAILABLE_CUT_SUGGESTIONS });
+    } catch (error) {
+      setLookupNotice({ basis: suggestionBasis, text: cutSuggestionFailure(error) });
+    } finally {
+      lookupInFlight.current = false;
+      setLookingUp(false);
+    }
+  }
   const [newId, setNewId] = React.useState("");
   const [pending, setPending] = React.useState(false);
   const [refused, setRefused] = React.useState(false);
@@ -294,7 +351,7 @@ function PathPartitionEditor({ pathId, onApply }: {
   const ready = /^-?\d+$/.test(cut.trim()) && Number.isSafeInteger(coordinate) && id.length > 0 && id !== pathId;
 
   async function apply() {
-    if (!ready || pending) return;
+    if (!ready || pending || lookupInFlight.current) return;
     setPending(true);
     setRefused(false);
     try {
@@ -315,7 +372,10 @@ function PathPartitionEditor({ pathId, onApply }: {
       <legend className="inspector-legend">Split contours</legend>
       <div className="inspector-row">
         <label htmlFor={`${fieldsId}-axis`}>Cut orientation</label>
-        <select id={`${fieldsId}-axis`} value={axis} onChange={event => setAxis(event.target.value === "y" ? "y" : "x")}>
+        <select id={`${fieldsId}-axis`} value={axis} onChange={event => {
+          setSuggestedCut(null);
+          setAxis(event.target.value === "y" ? "y" : "x");
+        }}>
           <option value="x">Vertical</option>
           <option value="y">Horizontal</option>
         </select>
@@ -329,7 +389,36 @@ function PathPartitionEditor({ pathId, onApply }: {
         <label htmlFor={`${fieldsId}-new-id`}>{axis === "x" ? "Left path ID" : "Upper path ID"}</label>
         <input id={`${fieldsId}-new-id`} value={newId} onChange={event => setNewId(event.target.value)} />
       </div>
-      <button type="button" className="toolbar-btn" disabled={!ready} onClick={() => void apply()}>Split path</button>
+      {onSuggest && suggestionBasis !== undefined && (
+        <div aria-busy={lookingUp}>
+          <button type="button" className="toolbar-btn" disabled={lookingUp} onClick={() => void findCuts()}>
+            Find cut suggestions
+          </button>
+          <div role="status">
+            {lookingUp ? "Finding gaps…" : currentNotice?.text ?? (suggestions
+              ? (suggestions.available === 0 ? "No gaps for this direction." :
+                `Showing ${suggestions.candidates.length} of ${suggestions.available} gaps.`)
+              : outdatedLookup ? OUTDATED_CUT_SUGGESTIONS : null)}
+          </div>
+          {suggestions && suggestions.candidates.length > 0 && (
+            <ul aria-label="Suggested cuts">
+              {suggestions.candidates.map(candidate => (
+                <li key={candidate.coordinate}>
+                  <button type="button" className="toolbar-btn" disabled={lookingUp} onClick={() => {
+                    setManualCut("");
+                    setSuggestedCut({ basis: suggestionBasis, value: String(candidate.coordinate) });
+                    setRefused(false);
+                  }}>
+                    Use cut {candidate.coordinate}
+                  </button>
+                  <span>{` Range ${candidate.range[0]} to ${candidate.range[1]}. ${candidate.beforeContours} and ${candidate.afterContours} contours.`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <button type="button" className="toolbar-btn" disabled={!ready || lookingUp} onClick={() => void apply()}>Split path</button>
       {refused && <p role="alert">The split was refused. Choose a gap between contours and a new path ID.</p>}
     </fieldset>
   );
@@ -341,6 +430,8 @@ export function ShapeInspector({
   onReplaceGroup,
   onEditChildGroup,
   onSplitPath,
+  suggestionBasis,
+  onSuggestPathSplits,
   definitions,
   onUpdateDefinitions,
 }: ShapeInspectorProps) {
@@ -672,7 +763,8 @@ export function ShapeInspector({
       {element.type === "path" && element.id && onSplitPath && !element.transform?.length &&
         element.bounds === undefined && element.presentation?.fill?.type === "solid" &&
         Object.keys(element.presentation).every(key => key === "fill" || key === "fillRule") && (
-          <PathPartitionEditor key={element.id} pathId={element.id} onApply={onSplitPath} />
+          <PathPartitionEditor key={element.id} pathId={element.id} onApply={onSplitPath}
+            suggestionBasis={suggestionBasis} onSuggest={onSuggestPathSplits} />
       )}
 
       {/* 8. Group */}

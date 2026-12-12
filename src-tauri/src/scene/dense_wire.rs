@@ -154,6 +154,8 @@ struct Request<'a> {
     compact_paths: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     split_path: Option<&'a ScenePathPartition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggest_path_id: Option<&'a str>,
 }
 
 pub(super) fn encode(
@@ -184,8 +186,36 @@ pub(super) fn encode(
         dry_run,
         compact_paths,
         split_path,
+        suggest_path_id: None,
     };
-    let header = serde_json::to_vec(&request).map_err(|_| "FRAME_HEADER")?;
+    frame(&request, &body)
+}
+
+/// Frames a contour suggestion request. The worker answers with one compact
+/// JSON reply rather than a frame; `suggestions` validates it.
+pub(super) fn encode_suggestions(
+    scene: &VectorScene,
+    path_id: &str,
+) -> Result<Vec<u8>, &'static str> {
+    let body = serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?;
+    if body.is_empty() || body.len() > SCENE_LIMIT {
+        return Err("FRAME_FIELD_LIMIT");
+    }
+    let request = Request {
+        version: 1,
+        action: "suggest_path_splits",
+        length: body.len(),
+        sha256: format!("{:x}", Sha256::digest(&body)),
+        dry_run: None,
+        compact_paths: None,
+        split_path: None,
+        suggest_path_id: Some(path_id),
+    };
+    frame(&request, &body)
+}
+
+fn frame(request: &Request<'_>, body: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let header = serde_json::to_vec(request).map_err(|_| "FRAME_HEADER")?;
     if header.len() > HEADER_LIMIT {
         return Err("FRAME_HEADER_LIMIT");
     }
@@ -193,7 +223,7 @@ pub(super) fn encode(
     let mut output = Vec::with_capacity(4 + header.len() + body.len());
     output.extend_from_slice(&header_len.to_be_bytes());
     output.extend_from_slice(&header);
-    output.extend_from_slice(&body);
+    output.extend_from_slice(body);
     Ok(output)
 }
 
@@ -291,6 +321,25 @@ mod tests {
         assert!(frame.len() <= super::super::runner::MAX_STDIN_BYTES);
         let header = u32::from_be_bytes(frame[..4].try_into()?) as usize;
         assert_eq!(&frame[4 + header..], svg.as_bytes());
+        Ok(())
+    }
+
+    #[test]
+    fn suggestion_request_names_the_path_and_carries_the_scene()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scene = VectorScene::default();
+        let frame = encode_suggestions(&scene, "compound")?;
+        let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
+        let header: Value = serde_json::from_slice(&frame[4..4 + header_len])?;
+        let body = &frame[4 + header_len..];
+        assert_eq!(body, serde_json::to_vec(&scene)?.as_slice());
+        assert_eq!(
+            header,
+            json!({
+                "version": 1, "action": "suggest_path_splits", "length": body.len(),
+                "sha256": format!("{:x}", Sha256::digest(body)), "suggestPathId": "compound"
+            })
+        );
         Ok(())
     }
 

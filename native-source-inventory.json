@@ -49,6 +49,7 @@
     "scene/protocol_dto.rs",
     "scene/runner.rs",
     "scene/session.rs",
+    "scene/suggestions.rs",
     "scene/tests.rs",
     "scene/types.rs",
     "sidecar/artifact.rs",

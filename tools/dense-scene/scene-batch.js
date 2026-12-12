@@ -9,7 +9,7 @@ const PREVIEW_LIMIT = 4 * 1024 * 1024;
 const REQUEST_LIMIT = 16 * 1024 * 1024;
 const RESPONSE_LIMIT = 32 * 1024 * 1024;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const actions = new Set(["import_svg", "compile", "canonicalize", "split_path"]);
+const actions = new Set(["import_svg", "compile", "canonicalize", "split_path", "suggest_path_splits"]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
 class FrameRefusal extends Error {}
@@ -35,8 +35,11 @@ async function readRequest() {
   requireFrame(header && typeof header === "object" && !Array.isArray(header));
   requireFrame(JSON.stringify(header) === headerText);
   requireFrame(header.version === 1 && typeof header.action === "string" && actions.has(header.action));
+  // Known from here on, so a refusal is answered in this action's reply form.
+  requestAction = header.action;
   const compile = header.action === "compile";
   const split = header.action === "split_path";
+  const suggest = header.action === "suggest_path_splits";
   const allowed = new Set(["version", "action", "length", "sha256"]);
   if (compile) {
     allowed.add("dryRun");
@@ -46,8 +49,9 @@ async function readRequest() {
     allowed.add("compactPaths");
     allowed.add("splitPath");
   }
+  if (suggest) allowed.add("suggestPathId");
   requireFrame(Object.keys(header).every(key => allowed.has(key)));
-  const { action, length, sha256, dryRun, compactPaths, splitPath } = header;
+  const { action, length, sha256, dryRun, compactPaths, splitPath, suggestPathId } = header;
   requireFrame(dryRun === undefined || typeof dryRun === "boolean");
   requireFrame(compactPaths === undefined || typeof compactPaths === "boolean");
   // The cut's own limits are Stellar Burst's; this only checks its shape.
@@ -55,6 +59,7 @@ async function readRequest() {
     typeof splitPath.id === "string" && typeof splitPath.newId === "string" &&
     (Object.keys(splitPath).join() === "id,newId,cutX" && Number.isSafeInteger(splitPath.cutX) ||
      Object.keys(splitPath).join() === "id,newId,cutY" && Number.isSafeInteger(splitPath.cutY))));
+  requireFrame(!suggest || (typeof suggestPathId === "string" && suggestPathId.length > 0 && suggestPathId.length <= 128));
   const body = frame.subarray(4 + headerLength);
   const svg = action === "import_svg";
   requireFrame(Number.isSafeInteger(length) && length > 0 && length <= (svg ? SVG_LIMIT : SCENE_LIMIT),
@@ -67,6 +72,7 @@ async function readRequest() {
     ...(dryRun === undefined ? {} : { dryRun }),
     ...(compactPaths === undefined ? {} : { compactPaths }),
     ...(split ? { splitPath } : {}),
+    ...(suggest ? { suggestPathId } : {}),
   };
 }
 
@@ -110,14 +116,26 @@ function failure(action, code) {
     diagnostics: [{ code, message: "The dense scene request could not be processed.", severity: "error" }] };
 }
 
-let action = "import_svg";
+// Suggestions answer with the engine's compact JSON reply, which the host
+// validates and caps at 8 KiB; every other action answers with a frame.
+function encodeSuggestions(response) {
+  return [Buffer.from(JSON.stringify(response))];
+}
+
+let requestAction = "import_svg";
 let parts;
 try {
   const request = await readRequest();
-  action = request.action;
-  parts = encodeResponse(await dispatch(request));
+  const response = await dispatch(request);
+  parts = requestAction === "suggest_path_splits" ? encodeSuggestions(response) : encodeResponse(response);
 } catch (error) {
-  parts = encodeResponse(failure(action, error instanceof FrameRefusal ? error.message : "SCENE_FRAME_INVALID"));
+  if (requestAction === "suggest_path_splits") {
+    const code = error instanceof FrameRefusal && error.message === "SCENE_FRAME_INPUT_LIMIT"
+      ? "SCENE_INPUT_LIMIT" : "SCENE_REQUEST_INVALID";
+    parts = encodeSuggestions(failure(requestAction, code));
+  } else {
+    parts = encodeResponse(failure(requestAction, error instanceof FrameRefusal ? error.message : "SCENE_FRAME_INVALID"));
+  }
 }
 for (const part of parts) {
   if (!process.stdout.write(part)) await once(process.stdout, "drain");

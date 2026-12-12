@@ -12,10 +12,30 @@ use super::preview::{MAX_INLINE_SVG_BYTES, raster_preview_matches};
 use super::protocol_dto::{
     SceneDiagnosticDto, SceneMetricsDto, SceneRasterPreview, SceneReceiptDto,
 };
+use super::suggestions::{
+    ScenePathSuggestions, SuggestionRefusal, SuggestionReplyError, decode_scene_path_suggestions,
+};
 use super::types::{ScenePathPartition, VectorScene};
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 use crate::sidecar::scene_artifact::{self, SceneWireProtocol};
 use sha2::{Digest, Sha256};
+
+fn decode_response(
+    protocol: SceneWireProtocol,
+    output_bytes: &[u8],
+) -> StudioResult<SceneSubprocessResponse> {
+    let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
+    let response: SceneSubprocessResponse = match protocol {
+        SceneWireProtocol::Json => serde_json::from_slice(output_bytes).map_err(|_| invalid())?,
+        SceneWireProtocol::DenseFrameV1 => {
+            dense_wire::decode(output_bytes).map_err(|_| invalid())?
+        }
+    };
+    if response.status != "success" && response.status != "error" {
+        return Err(invalid());
+    }
+    Ok(response)
+}
 
 fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
     let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
@@ -170,6 +190,12 @@ struct SceneSubprocessRequest<'a> {
     compact_paths: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     split_path: Option<&'a ScenePathPartition>,
+}
+
+#[derive(Clone, Copy)]
+enum BatchMode {
+    Queued,
+    Suggestions,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -343,6 +369,79 @@ impl SceneRunner {
             })?,
         };
 
+        let output = self.run_batch(epoch, &request_bytes, BatchMode::Queued)?;
+        let response = decode_response(protocol, &output)?;
+        if response.action != request.action {
+            return Err(StudioCommandError::new(
+                StudioReasonCode::SidecarProtocolInvalid,
+            ));
+        }
+        validate_response(&response)?;
+        Ok(response)
+    }
+
+    /// Asks the dense worker for the widest gaps between a path's contours.
+    /// The request is framed; the worker replies with one compact JSON object
+    /// that `decode_scene_path_suggestions` validates.
+    pub fn suggest_path_splits(
+        &self,
+        scene: &VectorScene,
+        path_id: &str,
+    ) -> StudioResult<ScenePathSuggestions> {
+        let mut chars = path_id.bytes();
+        if path_id.len() > 128
+            || !chars
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+            || !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+        {
+            return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
+        }
+        let epoch = self.controller.epoch.load(Ordering::SeqCst);
+        if self.controller.unavailable.load(Ordering::SeqCst) {
+            return Err(StudioCommandError::new(
+                StudioReasonCode::SidecarArtifactUnavailable,
+            ));
+        }
+        // The stock worker has no contour actions.
+        if !matches!(
+            scene_artifact::verify(&self.node_binary, &self.scene_adapter)?,
+            SceneWireProtocol::DenseFrameV1
+        ) {
+            return Err(StudioCommandError::new(
+                StudioReasonCode::SidecarArtifactUnavailable,
+            ));
+        }
+        let request_bytes = dense_wire::encode_suggestions(scene, path_id).map_err(|reason| {
+            if reason == "FRAME_FIELD_LIMIT" {
+                StudioCommandError::new(StudioReasonCode::ResultTooLarge)
+            } else {
+                StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid)
+            }
+        })?;
+        let reply = self.run_batch(epoch, &request_bytes, BatchMode::Suggestions)?;
+        decode_scene_path_suggestions(&reply, path_id).map_err(|error| {
+            let code = match error {
+                SuggestionReplyError::WorkerRefused(
+                    SuggestionRefusal::SceneSuggestionPathUnavailable
+                    | SuggestionRefusal::SceneSuggestionSceneInvalid,
+                ) => StudioReasonCode::SelectionRejected,
+                SuggestionReplyError::WorkerRefused(SuggestionRefusal::SceneInputLimit) => {
+                    StudioReasonCode::ResultTooLarge
+                }
+                SuggestionReplyError::WorkerRefused(SuggestionRefusal::SceneRequestInvalid)
+                | SuggestionReplyError::Invalid => StudioReasonCode::SidecarProtocolInvalid,
+            };
+            StudioCommandError::new(code)
+        })
+    }
+
+    fn run_batch(
+        &self,
+        epoch: u64,
+        request_bytes: &[u8],
+        mode: BatchMode,
+    ) -> StudioResult<Vec<u8>> {
         if request_bytes.len() > MAX_STDIN_BYTES {
             return Err(StudioCommandError::new(StudioReasonCode::ResultTooLarge));
         }
@@ -352,6 +451,12 @@ impl SceneRunner {
             .execution_state
             .lock()
             .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarCrashed))?;
+        // Suggestions are advisory: they never queue behind or displace an edit.
+        if matches!(mode, BatchMode::Suggestions)
+            && (state.is_active || state.pending_ticket.is_some())
+        {
+            return Err(StudioCommandError::new(StudioReasonCode::RequestBusy));
+        }
         let ticket = state.next_ticket;
         state.next_ticket = state
             .next_ticket
@@ -391,7 +496,11 @@ impl SceneRunner {
         if self.controller.epoch.load(Ordering::SeqCst) != epoch {
             cancel_token.store(true, Ordering::SeqCst);
         }
-        let result = self.execute_batch_inner(&request_bytes, &cancel_token, protocol);
+        let stdout_limit = match mode {
+            BatchMode::Queued => MAX_STDOUT_BYTES,
+            BatchMode::Suggestions => super::suggestions::MAX_REPLY_BYTES,
+        };
+        let result = self.execute_batch_inner(request_bytes, &cancel_token, stdout_limit);
 
         if let Ok(mut guard) = self.controller.active_cancel.lock()
             && let Some(ref current) = *guard
@@ -405,22 +514,15 @@ impl SceneRunner {
             self.controller.execution_cvar.notify_all();
         }
 
-        let response = result?;
-        if response.action != request.action {
-            return Err(StudioCommandError::new(
-                StudioReasonCode::SidecarProtocolInvalid,
-            ));
-        }
-        validate_response(&response)?;
-        Ok(response)
+        result
     }
 
     fn execute_batch_inner(
         &self,
         request_bytes: &[u8],
         cancel_token: &Arc<AtomicBool>,
-        protocol: SceneWireProtocol,
-    ) -> StudioResult<SceneSubprocessResponse> {
+        stdout_limit: usize,
+    ) -> StudioResult<Vec<u8>> {
         if cancel_token.load(Ordering::SeqCst) {
             return Err(StudioCommandError::new(StudioReasonCode::Cancelled));
         }
@@ -486,7 +588,7 @@ impl SceneRunner {
                         }
                         Ok(n) => {
                             output_bytes.extend_from_slice(&buffer[..n]);
-                            if output_bytes.len() > MAX_STDOUT_BYTES {
+                            if output_bytes.len() > stdout_limit {
                                 let _ = stdout_tx.send(Err(StudioReasonCode::ResultTooLarge));
                                 break;
                             }
@@ -618,23 +720,7 @@ impl SceneRunner {
             return Err(StudioCommandError::new(StudioReasonCode::SidecarCrashed));
         }
 
-        let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
-        let response: SceneSubprocessResponse = match protocol {
-            SceneWireProtocol::Json => {
-                serde_json::from_slice(&output_bytes).map_err(|_| invalid())?
-            }
-            SceneWireProtocol::DenseFrameV1 => {
-                dense_wire::decode(&output_bytes).map_err(|_| invalid())?
-            }
-        };
-
-        if response.status != "success" && response.status != "error" {
-            return Err(StudioCommandError::new(
-                StudioReasonCode::SidecarProtocolInvalid,
-            ));
-        }
-
-        Ok(response)
+        Ok(output_bytes)
     }
 
     pub(crate) fn selected_svg_limit(&self) -> StudioResult<usize> {
@@ -887,6 +973,87 @@ mod boundary_tests {
         assert!(matches!(result, Err(error) if error.reason_code() == StudioReasonCode::Cancelled));
         assert!(!runner.controller.unavailable.load(Ordering::SeqCst));
         assert!(runner.compile(&VectorScene::default(), false)?.valid);
+        Ok(())
+    }
+
+    #[test]
+    fn contour_suggestions_refuse_unbound_worker() {
+        let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("suggestion-probe");
+        let runner = SceneRunner::new(probe.join("node"), probe.join("bin/scene-worker.mjs"));
+        let result = runner.suggest_path_splits(&VectorScene::default(), "path");
+        assert!(
+            matches!(result, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable)
+        );
+    }
+
+    #[test]
+    fn contour_suggestions_do_not_replace_pending_work() -> Result<(), Box<dyn std::error::Error>> {
+        let runner = prepared_runner();
+        // As in real_authenticated_compile_import_and_timeout_reap: without a
+        // verifiable prepared payload the worker reports itself unavailable.
+        if !runner.is_available() {
+            let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
+            assert!(
+                matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable)
+            );
+            return Ok(());
+        }
+        {
+            let mut queue = runner
+                .controller
+                .execution_state
+                .lock()
+                .map_err(|_| "queue poisoned")?;
+            queue.pending_ticket = Some(23);
+            queue.next_ticket = 24;
+        }
+        let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
+        assert!(
+            matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy)
+        );
+        {
+            let mut queue = runner
+                .controller
+                .execution_state
+                .lock()
+                .map_err(|_| "queue poisoned")?;
+            assert_eq!((queue.pending_ticket, queue.next_ticket), (Some(23), 24));
+            queue.pending_ticket = None;
+            queue.is_active = true;
+        }
+        let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
+        assert!(
+            matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy)
+        );
+        let queue = runner
+            .controller
+            .execution_state
+            .lock()
+            .map_err(|_| "queue poisoned")?;
+        assert_eq!(
+            (queue.is_active, queue.pending_ticket, queue.next_ticket),
+            (true, None, 24)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn contour_suggestions_refuse_stale_revision_and_leave_scene_intact()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let state = crate::state::scene::SceneState::new(prepared_runner());
+        let status_request = || crate::scene::protocol_dto::SceneStatusRequest { expected: None };
+        let before = state.status(status_request())?;
+        let expected = crate::scene::protocol_dto::SceneExpected {
+            session_id: before.session_id.clone(),
+            revision: before.revision + 1,
+            draft_input_digest: Some(before.draft_input_digest.clone()),
+            source_id: before.source_id.clone(),
+            token_snapshot_id: before.token_snapshot_id.clone(),
+            engine_identity: None,
+        };
+        let result = state.suggest_path_splits(&expected, "path");
+        assert!(matches!(result, Err(error) if error.reason_code() == StudioReasonCode::Stale));
+        assert_eq!(state.status(status_request())?, before);
         Ok(())
     }
 }

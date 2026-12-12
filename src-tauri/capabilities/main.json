@@ -38,6 +38,7 @@
     "allow-studio-scene-open",
     "allow-studio-scene-import-svg",
     "allow-studio-scene-edit",
+    "allow-studio-scene-suggest-path-splits",
     "allow-studio-scene-compile",
     "allow-studio-scene-save-plan",
     "allow-studio-scene-save-apply",
