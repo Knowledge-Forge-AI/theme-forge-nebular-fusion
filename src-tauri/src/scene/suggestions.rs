@@ -197,20 +197,28 @@ mod tests {
         })
     }
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     fn decode(value: &Value) -> Result<ScenePathSuggestions, SuggestionReplyError> {
-        decode_scene_path_suggestions(&serde_json::to_vec(value).unwrap(), "compound")
+        let bytes = serde_json::to_vec(value).map_err(|_| SuggestionReplyError::Invalid)?;
+        decode_scene_path_suggestions(&bytes, "compound")
+    }
+
+    fn decoded(value: &Value) -> Result<ScenePathSuggestions, Box<dyn std::error::Error>> {
+        decode(value).map_err(|error| format!("{error:?}").into())
     }
 
     #[test]
-    fn lower_midpoint_and_no_cut_results_round_trip() {
+    fn lower_midpoint_and_no_cut_results_round_trip() -> TestResult {
         let mut value = success();
-        assert_eq!(decode(&value).unwrap().vertical.candidates[0].coordinate, 14);
+        assert_eq!(decoded(&value)?.vertical.candidates[0].coordinate, 14);
         value["suggestions"]["vertical"] = value["suggestions"]["horizontal"].clone();
-        assert!(decode(&value).unwrap().vertical.candidates.is_empty());
+        assert!(decoded(&value)?.vertical.candidates.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn rejects_malformed_candidates_and_envelopes() {
+    fn rejects_malformed_candidates_and_envelopes() -> TestResult {
         for (pointer, replacement) in [
             ("/action", json!("compile")),
             ("/valid", json!(false)),
@@ -218,32 +226,49 @@ mod tests {
             ("/suggestions/vertical/available", json!(2)),
             ("/suggestions/vertical/candidates/0/coordinate", json!(15)),
             ("/suggestions/vertical/candidates/0/range", json!([19, 10])),
-            ("/suggestions/vertical/candidates/0/range", json!([10, 9007199254740992_i64])),
-            ("/suggestions/vertical/candidates/0/beforeContours", json!(0)),
-            ("/suggestions/vertical/candidates/0/beforeContours", json!(u32::MAX)),
-            ("/suggestions/horizontal", json!({"available": 1, "candidates": [
-                {"coordinate": -5, "range": [-6, -3], "beforeContours": 1, "afterContours": 2}
-            ]})),
+            (
+                "/suggestions/vertical/candidates/0/range",
+                json!([10, 9007199254740992_i64]),
+            ),
+            (
+                "/suggestions/vertical/candidates/0/beforeContours",
+                json!(0),
+            ),
+            (
+                "/suggestions/vertical/candidates/0/beforeContours",
+                json!(u32::MAX),
+            ),
+            (
+                "/suggestions/horizontal",
+                json!({"available": 1, "candidates": [
+                    {"coordinate": -5, "range": [-6, -3], "beforeContours": 1, "afterContours": 2}
+                ]}),
+            ),
         ] {
             let mut value = success();
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            assert_eq!(decode(&value), Err(SuggestionReplyError::Invalid), "{pointer}");
+            *value.pointer_mut(pointer).ok_or(pointer)? = replacement;
+            assert_eq!(
+                decode(&value),
+                Err(SuggestionReplyError::Invalid),
+                "{pointer}"
+            );
         }
         assert_eq!(
             decode_scene_path_suggestions(&vec![b' '; MAX_REPLY_BYTES + 1], "compound"),
             Err(SuggestionReplyError::Invalid),
         );
+        Ok(())
     }
 
     #[test]
-    fn checks_order_and_consistency_across_multiple_gaps() {
+    fn checks_order_and_consistency_across_multiple_gaps() -> TestResult {
         let mut value = success();
         let candidates = json!([
             {"coordinate": 14, "range": [10, 19], "beforeContours": 1, "afterContours": 2},
             {"coordinate": 22, "range": [22, 23], "beforeContours": 2, "afterContours": 1}
         ]);
         value["suggestions"]["vertical"] = json!({"available": 2, "candidates": candidates});
-        assert_eq!(decode(&value).unwrap().vertical.candidates.len(), 2);
+        assert_eq!(decoded(&value)?.vertical.candidates.len(), 2);
         for replacement in [
             json!([candidates[1], candidates[0]]),
             json!([candidates[0], candidates[0]]),
@@ -255,15 +280,19 @@ mod tests {
             value["suggestions"]["vertical"]["candidates"] = replacement;
             assert_eq!(decode(&value), Err(SuggestionReplyError::Invalid));
         }
+        Ok(())
     }
 
     #[test]
     fn reports_only_the_typed_worker_refusal() {
         let value = json!({"status": "error", "action": "suggest_path_splits", "valid": false,
             "diagnostics": [{"code": "SCENE_SUGGESTION_PATH_UNAVAILABLE", "severity": "error", "message": "discard"}]});
-        assert_eq!(decode(&value), Err(SuggestionReplyError::WorkerRefused(
-            SuggestionRefusal::SceneSuggestionPathUnavailable,
-        )));
+        assert_eq!(
+            decode(&value),
+            Err(SuggestionReplyError::WorkerRefused(
+                SuggestionRefusal::SceneSuggestionPathUnavailable,
+            ))
+        );
         let mut unknown = value;
         unknown["diagnostics"][0]["code"] = json!("UNCLASSIFIED");
         assert_eq!(decode(&unknown), Err(SuggestionReplyError::Invalid));

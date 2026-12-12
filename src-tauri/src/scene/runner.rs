@@ -981,35 +981,60 @@ mod boundary_tests {
         let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("suggestion-probe");
         let runner = SceneRunner::new(probe.join("node"), probe.join("bin/scene-worker.mjs"));
         let result = runner.suggest_path_splits(&VectorScene::default(), "path");
-        assert!(matches!(result, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable));
+        assert!(
+            matches!(result, Err(error) if error.reason_code() == StudioReasonCode::SidecarArtifactUnavailable)
+        );
     }
 
     #[test]
     fn contour_suggestions_do_not_replace_pending_work() -> Result<(), Box<dyn std::error::Error>> {
         let runner = prepared_runner();
-        assert!(runner.is_available(), "the exact predecessor worker must be available");
+        assert!(
+            runner.is_available(),
+            "the exact predecessor worker must be available"
+        );
         {
-            let mut queue = runner.controller.execution_state.lock().map_err(|_| "queue poisoned")?;
+            let mut queue = runner
+                .controller
+                .execution_state
+                .lock()
+                .map_err(|_| "queue poisoned")?;
             queue.pending_ticket = Some(23);
             queue.next_ticket = 24;
         }
         let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
-        assert!(matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy));
+        assert!(
+            matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy)
+        );
         {
-            let mut queue = runner.controller.execution_state.lock().map_err(|_| "queue poisoned")?;
+            let mut queue = runner
+                .controller
+                .execution_state
+                .lock()
+                .map_err(|_| "queue poisoned")?;
             assert_eq!((queue.pending_ticket, queue.next_ticket), (Some(23), 24));
             queue.pending_ticket = None;
             queue.is_active = true;
         }
         let reply = runner.suggest_path_splits(&VectorScene::default(), "path");
-        assert!(matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy));
-        let queue = runner.controller.execution_state.lock().map_err(|_| "queue poisoned")?;
-        assert_eq!((queue.is_active, queue.pending_ticket, queue.next_ticket), (true, None, 24));
+        assert!(
+            matches!(reply, Err(error) if error.reason_code() == StudioReasonCode::RequestBusy)
+        );
+        let queue = runner
+            .controller
+            .execution_state
+            .lock()
+            .map_err(|_| "queue poisoned")?;
+        assert_eq!(
+            (queue.is_active, queue.pending_ticket, queue.next_ticket),
+            (true, None, 24)
+        );
         Ok(())
     }
 
     #[test]
-    fn contour_suggestions_refuse_stale_revision_and_leave_scene_intact() -> Result<(), Box<dyn std::error::Error>> {
+    fn contour_suggestions_refuse_stale_revision_and_leave_scene_intact()
+    -> Result<(), Box<dyn std::error::Error>> {
         let state = crate::state::scene::SceneState::new(prepared_runner());
         let status_request = || crate::scene::protocol_dto::SceneStatusRequest { expected: None };
         let before = state.status(status_request())?;

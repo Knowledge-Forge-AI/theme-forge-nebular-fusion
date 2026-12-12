@@ -193,7 +193,10 @@ pub(super) fn encode(
 
 /// Frames a contour suggestion request. The worker answers with one compact
 /// JSON reply rather than a frame; `suggestions` validates it.
-pub(super) fn encode_suggestions(scene: &VectorScene, path_id: &str) -> Result<Vec<u8>, &'static str> {
+pub(super) fn encode_suggestions(
+    scene: &VectorScene,
+    path_id: &str,
+) -> Result<Vec<u8>, &'static str> {
     let body = serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?;
     if body.is_empty() || body.len() > SCENE_LIMIT {
         return Err("FRAME_FIELD_LIMIT");
@@ -322,7 +325,8 @@ mod tests {
     }
 
     #[test]
-    fn suggestion_request_names_the_path_and_carries_the_scene() -> Result<(), Box<dyn std::error::Error>> {
+    fn suggestion_request_names_the_path_and_carries_the_scene()
+    -> Result<(), Box<dyn std::error::Error>> {
         let scene = VectorScene::default();
         let frame = encode_suggestions(&scene, "compound")?;
         let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
