@@ -355,7 +355,12 @@ fn local_edits_refuse_a_split() -> Result<(), Box<dyn std::error::Error>> {
         cut_x: 15,
     });
     let error = session
-        .apply_edits(vec![SceneEditOperation::SetProfile { profile: SceneProfile::Illustration }, split])
+        .apply_edits(vec![
+            SceneEditOperation::SetProfile {
+                profile: SceneProfile::Illustration,
+            },
+            split,
+        ])
         .err()
         .ok_or("a split mixed with local edits was accepted")?;
     assert_eq!(error.reason_code(), StudioReasonCode::ProtocolInvalid);
