@@ -1,7 +1,8 @@
 # Porting maintained Studio features to public Nebular
 
 Status: draft, December 11, 2026. The encoder is decided (see below).
-Step 1, contour splitting, is ported (see Port order).
+Steps 1 and 2, contour splitting and group editing, are ported (see Port
+order).
 
 ## Context
 
@@ -96,10 +97,12 @@ For the SVG-first illustration roadmap, in this order, each a PR into
    the real Burst worker; and the full-frame Cloe fixture split at Y = 797,
    which reproduces the maintained app's 8,249,158-byte SVG export
    (`f3d4fb3e…`).
-2. **Group editing:** editing the named paths in a group, a whole group as
-   JSON, and adding or removing child groups. Independent of splitting and
-   suggestions; it shares only the edit queue's revision binding, which
-   step 1 added.
+2. **Group editing** (done): editing the named paths in a group, a whole
+   group as validated JSON, and adding or removing a direct child group. The
+   two child-group operations are applied by the host session, not the
+   worker, and send only the child, so a dense traced group no longer has to
+   fit in one 1 MiB edit request. Proof: the three group workbench tests and
+   the host's dense child-edit test.
 3. **Contour cut suggestions.** The 23-path change, minus
    `tools/scene-dense-batch.js` (already covered by the committed engine) and
    with the six text conflicts resolved against the ported splitting. The
