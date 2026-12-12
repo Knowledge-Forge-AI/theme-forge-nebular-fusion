@@ -14,6 +14,7 @@ const HEADER_LIMIT: usize = 65_536;
 const SCENE_LIMIT: usize = 8 * 1024 * 1024;
 const PREVIEW_LIMIT: usize = 4 * 1024 * 1024;
 const FRAME_LIMIT: usize = 32 * 1024 * 1024;
+use super::preview::MAX_EXPORT_PNG_BYTES;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +55,11 @@ struct Header {
     canonical_scene: Field,
     svg: Field,
     preview_png: Field,
+    /// rasterize_svg only: the export PNG's receipt and its fourth body.
+    #[serde(default)]
+    raster: Option<Preview>,
+    #[serde(default)]
+    raster_png: Option<Field>,
 }
 
 fn take_field<'a>(
@@ -97,16 +103,37 @@ pub(super) fn decode(frame: &[u8]) -> Result<SceneSubprocessResponse, &'static s
     }
     if !matches!(
         header.action.as_str(),
-        "import_svg" | "compile" | "canonicalize" | "split_path"
+        "import_svg" | "compile" | "canonicalize" | "split_path" | "rasterize_svg"
     ) {
         return Err("FRAME_ACTION");
+    }
+    let rasterize = header.action == "rasterize_svg";
+    if rasterize != header.raster_png.is_some() || (!rasterize && header.raster.is_some()) {
+        return Err("FRAME_RASTER");
     }
     let (scene, body) = take_field(body, &header.canonical_scene, SCENE_LIMIT)?;
     let (svg, body) = take_field(body, &header.svg, MAX_REVIEWED_SVG_BYTES)?;
     let (png, body) = take_field(body, &header.preview_png, PREVIEW_LIMIT)?;
+    let (export_png, body) = match &header.raster_png {
+        Some(field) => take_field(body, field, MAX_EXPORT_PNG_BYTES)?,
+        None => (&[][..], body),
+    };
     if !body.is_empty() {
         return Err("FRAME_TRAILING");
     }
+    let raster = match (header.raster, export_png.is_empty()) {
+        (None, true) => None,
+        (Some(raster), false) => Some(SceneRasterPreview {
+            mime: raster.mime,
+            width: raster.width,
+            height: raster.height,
+            bytes: STANDARD.encode(export_png),
+            sha256: raster.sha256,
+            svg_digest: raster.svg_digest,
+            renderer_build_digest: raster.renderer_build_digest,
+        }),
+        _ => return Err("FRAME_RASTER"),
+    };
     let raster_preview = match (header.preview, png.is_empty()) {
         (None, true) => None,
         (Some(preview), false) => Some(SceneRasterPreview {
@@ -134,6 +161,7 @@ pub(super) fn decode(frame: &[u8]) -> Result<SceneSubprocessResponse, &'static s
         normalizations: header.normalizations,
         imported_scene: None,
         raster_preview,
+        raster,
         reviewed_compact: header.reviewed_compact,
         error_code: None,
         error_message: None,
@@ -156,6 +184,8 @@ struct Request<'a> {
     split_path: Option<&'a ScenePathPartition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggest_path_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_svg_digest: Option<&'a str>,
 }
 
 pub(super) fn encode(
@@ -165,9 +195,15 @@ pub(super) fn encode(
     dry_run: Option<bool>,
     compact_paths: Option<bool>,
     split_path: Option<&ScenePathPartition>,
+    expected_svg_digest: Option<&str>,
 ) -> Result<Vec<u8>, &'static str> {
+    if (action == "rasterize_svg") != expected_svg_digest.is_some() {
+        return Err("FRAME_ACTION");
+    }
     let (body, limit) = match (action, svg, scene, split_path) {
-        ("import_svg", Some(svg), None, None) => (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES),
+        ("import_svg" | "rasterize_svg", Some(svg), None, None) => {
+            (svg.as_bytes().to_vec(), MAX_REVIEWED_SVG_BYTES)
+        }
         ("compile" | "canonicalize", None, Some(scene), None)
         | ("split_path", None, Some(scene), Some(_)) => (
             serde_json::to_vec(scene).map_err(|_| "FRAME_SCENE")?,
@@ -187,6 +223,7 @@ pub(super) fn encode(
         compact_paths,
         split_path,
         suggest_path_id: None,
+        expected_svg_digest,
     };
     frame(&request, &body)
 }
@@ -210,6 +247,7 @@ pub(super) fn encode_suggestions(
         compact_paths: None,
         split_path: None,
         suggest_path_id: Some(path_id),
+        expected_svg_digest: None,
     };
     frame(&request, &body)
 }
@@ -295,6 +333,92 @@ mod tests {
     }
 
     #[test]
+    fn raster_request_names_the_digest_and_carries_the_svg()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let svg = "<svg/>";
+        let digest = format!("sha256:{:x}", Sha256::digest(svg.as_bytes()));
+        let frame = encode(
+            "rasterize_svg",
+            Some(svg),
+            None,
+            None,
+            None,
+            None,
+            Some(&digest),
+        )?;
+        let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
+        let header: Value = serde_json::from_slice(&frame[4..4 + header_len])?;
+        assert_eq!(header["action"], "rasterize_svg");
+        assert_eq!(header["expectedSvgDigest"], digest);
+        assert_eq!(&frame[4 + header_len..], svg.as_bytes());
+        // The digest belongs to rasterize_svg alone, and rasterize_svg needs it.
+        assert_eq!(
+            encode("rasterize_svg", Some(svg), None, None, None, None, None).err(),
+            Some("FRAME_ACTION")
+        );
+        assert_eq!(
+            encode(
+                "import_svg",
+                Some(svg),
+                None,
+                None,
+                None,
+                None,
+                Some(&digest)
+            )
+            .err(),
+            Some("FRAME_ACTION")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn carries_the_export_png_only_in_a_raster_reply() -> Result<(), Box<dyn std::error::Error>> {
+        let png = vec![7; 64];
+        let mut raster = header(&[], &[], &[]);
+        raster["action"] = json!("rasterize_svg");
+        raster["raster"] = preview();
+        raster["rasterPng"] = field(&png);
+        let response = decode(&frame(&raster, &[&png], false)?)?;
+        let image = response.raster.ok_or("missing export raster")?;
+        assert_eq!(STANDARD.decode(image.bytes)?, png);
+        assert!(response.raster_preview.is_none());
+
+        let mut refused = raster.clone();
+        refused["valid"] = json!(false);
+        refused.as_object_mut().ok_or("header")?.remove("raster");
+        refused["rasterPng"] = field(&[]);
+        assert!(decode(&frame(&refused, &[], false)?)?.raster.is_none());
+
+        let mut missing_body = raster.clone();
+        missing_body
+            .as_object_mut()
+            .ok_or("header")?
+            .remove("rasterPng");
+        let mut missing_receipt = raster.clone();
+        missing_receipt
+            .as_object_mut()
+            .ok_or("header")?
+            .remove("raster");
+        let mut other_action = raster.clone();
+        other_action["action"] = json!("compile");
+        for (header, fields) in [
+            (missing_body, vec![png.as_slice()]),
+            (missing_receipt, vec![png.as_slice()]),
+            (other_action, vec![png.as_slice()]),
+        ] {
+            assert!(decode(&frame(&header, &fields, false)?).is_err());
+        }
+        let mut oversized = raster;
+        oversized["rasterPng"] = json!({"length": MAX_EXPORT_PNG_BYTES + 1, "sha256": "0"});
+        assert_eq!(
+            decode(&frame(&oversized, &[], false)?).err(),
+            Some("FRAME_FIELD_LIMIT")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn rejects_truncated_extended_and_corrupt_frames() -> Result<(), serde_json::Error> {
         let header = header(b"canonical", &[], &[]);
         assert_eq!(
@@ -317,7 +441,7 @@ mod tests {
     fn maximum_svg_request_fits_the_existing_stdin_limit() -> Result<(), Box<dyn std::error::Error>>
     {
         let svg = "z".repeat(MAX_REVIEWED_SVG_BYTES);
-        let frame = encode("import_svg", Some(&svg), None, None, None, None)?;
+        let frame = encode("import_svg", Some(&svg), None, None, None, None, None)?;
         assert!(frame.len() <= super::super::runner::MAX_STDIN_BYTES);
         let header = u32::from_be_bytes(frame[..4].try_into()?) as usize;
         assert_eq!(&frame[4 + header..], svg.as_bytes());
@@ -355,6 +479,7 @@ mod tests {
             None,
             Some(false),
             Some(&partition),
+            None,
         )?;
         let header_len = u32::from_be_bytes(frame[..4].try_into()?) as usize;
         let header: Value = serde_json::from_slice(&frame[4..4 + header_len])?;
@@ -370,11 +495,20 @@ mod tests {
         );
         // A cut belongs only to a split, and a split needs a cut.
         assert_eq!(
-            encode("compile", None, Some(&scene), None, None, Some(&partition)).err(),
+            encode(
+                "compile",
+                None,
+                Some(&scene),
+                None,
+                None,
+                Some(&partition),
+                None
+            )
+            .err(),
             Some("FRAME_ACTION")
         );
         assert_eq!(
-            encode("split_path", None, Some(&scene), None, None, None).err(),
+            encode("split_path", None, Some(&scene), None, None, None, None).err(),
             Some("FRAME_ACTION")
         );
         Ok(())

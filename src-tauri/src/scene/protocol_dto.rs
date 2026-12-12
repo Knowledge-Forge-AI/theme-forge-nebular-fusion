@@ -141,6 +141,10 @@ pub struct SceneStatusResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_snapshot_id: Option<String>,
     pub has_compiled_svg: bool,
+    /// What the host found for WebP export; status replies from the scene
+    /// state fill it, session snapshots leave it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webp_encoder: Option<SceneWebpEncoderStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compiled_svg_digest: Option<String>,
     pub retained_save_plan: bool,
@@ -298,6 +302,85 @@ pub struct SceneExportPlanRequest {
     pub expected: SceneExpected,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<SceneExportFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharp_chroma: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_webp_resize_filter"
+    )]
+    pub resize_filter: Option<SceneWebpResizeFilter>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SceneWebpResizeFilter {
+    Lanczos,
+    Catrom,
+    Mitchell,
+}
+
+fn deserialize_webp_resize_filter<'de, D>(
+    deserializer: D,
+) -> Result<Option<SceneWebpResizeFilter>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match String::deserialize(deserializer)?.as_str() {
+        "Lanczos" => Ok(Some(SceneWebpResizeFilter::Lanczos)),
+        "Catrom" => Ok(Some(SceneWebpResizeFilter::Catrom)),
+        "Mitchell" => Ok(Some(SceneWebpResizeFilter::Mitchell)),
+        _ => Err(serde::de::Error::custom("invalid WebP resize filter")),
+    }
+}
+
+impl SceneWebpResizeFilter {
+    pub(crate) fn worker_argument(self) -> Option<&'static str> {
+        match self {
+            Self::Lanczos => None,
+            Self::Catrom => Some("--resize-filter=Catrom"),
+            Self::Mitchell => Some("--resize-filter=Mitchell"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneExportFormat {
+    Svg,
+    Webp,
+}
+
+/// Whether WebP export can run, and if not, why. The ImageMagick path is
+/// never sent to the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SceneWebpEncoderState {
+    /// An ImageMagick 7 install was found and passed inspection.
+    Ready,
+    /// No ImageMagick was found in the usual places, and none was chosen.
+    Missing,
+    /// The chosen or found file is not a usable ImageMagick 7 install.
+    Refused,
+    /// This build's Scene worker cannot export WebP.
+    Unsupported,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneWebpEncoderStatus {
+    pub state: SceneWebpEncoderState,
+    /// True when the install is one the user chose rather than one found.
+    pub chosen: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -420,4 +503,54 @@ pub(crate) fn validate_request_size<T: Serialize>(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod webp_resize_filter_tests {
+    use super::*;
+
+    #[test]
+    fn webp_resize_filter_wire_is_closed_and_omission_has_no_argument()
+    -> Result<(), serde_json::Error> {
+        let base = serde_json::json!({ "expected": {"sessionId": "scene", "revision": 1} });
+        let omitted: SceneExportPlanRequest = serde_json::from_value(base.clone())?;
+        assert!(omitted.resize_filter.is_none());
+        assert_eq!(serde_json::to_value(omitted)?, base);
+
+        for (filter, argument) in [
+            ("Lanczos", None),
+            ("Catrom", Some("--resize-filter=Catrom")),
+            ("Mitchell", Some("--resize-filter=Mitchell")),
+        ] {
+            let mut request = base.clone();
+            request["resizeFilter"] = serde_json::json!(filter);
+            let parsed: SceneExportPlanRequest = serde_json::from_value(request.clone())?;
+            assert!(parsed.resize_filter.is_some());
+            assert_eq!(
+                parsed
+                    .resize_filter
+                    .and_then(SceneWebpResizeFilter::worker_argument),
+                argument
+            );
+            assert_eq!(serde_json::to_value(parsed)?, request);
+        }
+        for invalid in [
+            serde_json::json!(null),
+            serde_json::json!("catrom"),
+            serde_json::json!("LANCZOS"),
+            serde_json::json!(""),
+            serde_json::json!("Triangle"),
+            serde_json::json!(31),
+            serde_json::json!(true),
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!({"Catrom": null}),
+            serde_json::json!({"Catrom": {}}),
+        ] {
+            let mut request = base.clone();
+            request["resizeFilter"] = invalid;
+            assert!(serde_json::from_value::<SceneExportPlanRequest>(request).is_err());
+        }
+        Ok(())
+    }
 }

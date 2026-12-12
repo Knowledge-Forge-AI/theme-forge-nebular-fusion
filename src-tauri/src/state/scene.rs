@@ -1,31 +1,37 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
+use crate::scene::SceneExportRaster;
 use crate::scene::exchange::{
     BRIEF_SCHEMA, BriefPacketEnvelope, EXCHANGE_SCHEMA_VERSION, MAX_CANDIDATE_IDS_COUNT,
     REVIEW_SCHEMA, ReviewPacketEnvelope, SceneExchangePacket, parse_exchange_packet,
 };
 use crate::scene::io::{
     MAX_PACKET_FILE_BYTES, MAX_SCENE_FILE_BYTES, MAX_SVG_FILE_BYTES, display_name,
-    publish_absent_only_bytes, read_selected_bytes,
+    get_parent_identity, publish_absent_only_bytes, publish_bound_absent_only_bytes,
+    read_selected_bytes, validate_parent_identity,
 };
 use crate::scene::protocol_dto::{
     SceneAdoptRequest, SceneApplyRequest, SceneBriefRequest, SceneCompileRequest,
     SceneCompileResponse, SceneDiagnosticDto, SceneDisposeRequest, SceneDisposeResponse,
-    SceneDraftResponse, SceneEditRequest, SceneExpected, SceneExportPlanRequest,
+    SceneDraftResponse, SceneEditRequest, SceneExpected, SceneExportFormat, SceneExportPlanRequest,
     SceneImportResponse, SceneNewRequest, ScenePacketExportRequest, ScenePacketImportRequest,
     ScenePacketResponse, ScenePlanResponse, ScenePublicationResponse, SceneReviewRequest,
     SceneSavePlanRequest, SceneStatusRequest, SceneStatusResponse, SceneTokenBindRequest,
-    SceneVerificationResponse, SceneVerifyRequest,
+    SceneVerificationResponse, SceneVerifyRequest, SceneWebpEncoderState, SceneWebpEncoderStatus,
 };
-use crate::scene::runner::SceneRunner;
-use crate::scene::session::{ReplacementReservation, SceneSession, compute_sha256};
+use crate::scene::runner::{SceneRunner, SceneWebpEncoding};
+use crate::scene::session::{PlanKind, ReplacementReservation, SceneSession, compute_sha256};
 use crate::scene::types::{
     SCENE_COMPATIBILITY, SCENE_COMPILER_LEVEL, SCENE_SCHEMA, SceneAccessibility,
     SceneEditOperation, VectorScene,
 };
+use crate::scene::webp::EncodedSceneWebp;
+use crate::scene::webp_export_dimensions;
+use crate::state::webp_encoder::EncoderSlot;
 
 pub struct SceneState {
     shared: Arc<SceneShared>,
@@ -48,15 +54,115 @@ impl std::fmt::Debug for SceneState {
 struct SceneShared {
     runner: SceneRunner,
     session: Mutex<SceneSession>,
+    /// The ImageMagick install WebP export uses, once found.
+    webp_encoder: Mutex<EncoderSlot>,
+    /// Where the user's ImageMagick choice is saved; none in tests.
+    webp_settings: Option<PathBuf>,
+    /// One WebP encode at a time.
+    webp_operation: Mutex<()>,
+    webp_cancel: AtomicBool,
+}
+
+/// Checks WebP options against each other and the artboard before any
+/// dialog opens or worker runs.
+fn validate_export_options(
+    request: &SceneExportPlanRequest,
+    artboard_width: f64,
+    artboard_height: f64,
+) -> StudioResult<()> {
+    let webp = request.format == Some(SceneExportFormat::Webp);
+    let invalid = || Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+    if !webp
+        && (request.sharp_chroma.is_some()
+            || request.quality.is_some()
+            || request.resize_filter.is_some()
+            || request.output_width.is_some())
+    {
+        return invalid();
+    }
+    if request
+        .quality
+        .is_some_and(|quality| !matches!(quality, 93 | 94 | 96))
+        || (request.resize_filter.is_some() && request.output_width.is_none())
+    {
+        return invalid();
+    }
+    if let Some(output) = request.output_width {
+        let width = artboard_width as u32;
+        let height = artboard_height as u32;
+        if f64::from(width) != artboard_width
+            || f64::from(height) != artboard_height
+            || (request.resize_filter.is_some() && output == width)
+            || webp_export_dimensions(width, height, Some(output)).is_none()
+        {
+            return invalid();
+        }
+    }
+    Ok(())
 }
 
 impl SceneState {
     pub fn new(runner: SceneRunner) -> Self {
+        Self::with_webp_settings(runner, None)
+    }
+
+    /// A scene state that saves the user's ImageMagick choice in `settings`.
+    pub fn with_webp_settings(runner: SceneRunner, settings: Option<PathBuf>) -> Self {
         Self {
             shared: Arc::new(SceneShared {
                 runner,
                 session: Mutex::new(SceneSession::new()),
+                webp_encoder: Mutex::new(EncoderSlot::default()),
+                webp_settings: settings,
+                webp_operation: Mutex::new(()),
+                webp_cancel: AtomicBool::new(false),
             }),
+        }
+    }
+
+    fn encoder_slot(&self) -> StudioResult<MutexGuard<'_, EncoderSlot>> {
+        self.shared
+            .webp_encoder
+            .lock()
+            .map_err(|_| StudioCommandError::new(StudioReasonCode::SidecarCrashed))
+    }
+
+    /// Whether WebP export can run, finding ImageMagick on first use.
+    pub fn webp_encoder_status(&self) -> StudioResult<SceneWebpEncoderStatus> {
+        let mut slot = self.encoder_slot()?;
+        Ok(slot.status(
+            self.runner(),
+            self.shared.webp_settings.as_deref(),
+            &self.shared.webp_cancel,
+        ))
+    }
+
+    pub fn can_export_webp(&self) -> bool {
+        !self.shared.webp_cancel.load(Ordering::Acquire)
+            && self
+                .webp_encoder_status()
+                .is_ok_and(|status| status.state == SceneWebpEncoderState::Ready)
+    }
+
+    /// Uses the ImageMagick the user picked, if it passes inspection, and
+    /// saves the choice. `None` (a cancelled dialog) searches again.
+    pub fn choose_webp_encoder(
+        &self,
+        picked: Option<&Path>,
+    ) -> StudioResult<SceneWebpEncoderStatus> {
+        let _job = self
+            .shared
+            .webp_operation
+            .try_lock()
+            .map_err(|_| StudioCommandError::new(StudioReasonCode::RequestBusy))?;
+        let mut slot = self.encoder_slot()?;
+        let settings = self.shared.webp_settings.as_deref();
+        match picked {
+            Some(picked) => slot.choose(self.runner(), settings, picked, &self.shared.webp_cancel),
+            None => {
+                slot.forget();
+                Ok(slot.status(self.runner(), settings, &self.shared.webp_cancel))
+            }
         }
     }
 
@@ -72,6 +178,7 @@ impl SceneState {
     }
 
     pub fn shutdown(&self) {
+        self.shared.webp_cancel.store(true, Ordering::Release);
         self.shared.runner.close();
         if let Ok(mut session) = self.lock() {
             session.dispose();
@@ -102,13 +209,58 @@ impl SceneState {
         Ok(())
     }
 
-    pub fn validate_export_plan_preconditions(&self, expected: &SceneExpected) -> StudioResult<()> {
+    pub fn validate_export_plan_preconditions(
+        &self,
+        request: &SceneExportPlanRequest,
+    ) -> StudioResult<()> {
         let session = self.lock()?;
-        session.check_expected(expected)?;
-        if session.compiled_svg.is_none() || session.receipt.is_none() {
+        session.check_expected(&request.expected)?;
+        let Some(receipt) = session
+            .receipt
+            .as_ref()
+            .filter(|_| session.compiled_svg.is_some())
+        else {
             return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+        };
+        validate_export_options(request, receipt.artboard.width, receipt.artboard.height)
+    }
+
+    /// Renders the active compiled scene to a full-size PNG for export, before
+    /// any output path is chosen. The raster is kept for the compiled SVG's
+    /// digest, so a second export of the same scene reuses it.
+    pub fn rasterize_export(&self, expected: &SceneExpected) -> StudioResult<SceneExportRaster> {
+        let (svg, receipt) = {
+            let session = self.lock()?;
+            session.check_expected(expected)?;
+            let invalid = || StudioCommandError::new(StudioReasonCode::PlanInvalid);
+            let svg = session.compiled_svg.as_ref().ok_or_else(invalid)?;
+            let receipt = session.receipt.as_ref().ok_or_else(invalid)?;
+            let stored_digest = session.compiled_svg_digest.as_deref().ok_or_else(invalid)?;
+            if receipt.svg_digest.strip_prefix("sha256:") != Some(stored_digest) {
+                return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+            }
+            if let Some(raster) = &session.export_raster
+                && raster.svg_digest == receipt.svg_digest
+                && f64::from(raster.width) == receipt.artboard.width
+                && f64::from(raster.height) == receipt.artboard.height
+            {
+                if compute_sha256(svg.as_bytes()) != stored_digest {
+                    return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+                }
+                return Ok(raster.clone());
+            }
+            (svg.clone(), receipt.clone())
+        };
+        let raster = self.runner().rasterize_svg(&svg, &receipt)?;
+        let mut session = self.lock()?;
+        session.check_expected(expected)?;
+        if session.compiled_svg_digest.as_deref() != raster.svg_digest.strip_prefix("sha256:")
+            || session.receipt.as_ref() != Some(&receipt)
+        {
+            return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
         }
-        Ok(())
+        session.export_raster = Some(raster.clone());
+        Ok(raster)
     }
 
     pub fn status(&self, request: SceneStatusRequest) -> StudioResult<SceneStatusResponse> {
@@ -125,6 +277,7 @@ impl SceneState {
         generation: u64,
     ) -> StudioResult<SceneStatusResponse> {
         let mut response = self.status(request)?;
+        response.webp_encoder = Some(self.webp_encoder_status()?);
         let session = self.lock()?;
         if session.token_snapshot_id.is_some() && session.last_host_generation != generation {
             response.diagnostics.push(SceneDiagnosticDto { code: "TOKEN_SOURCE_CHANGED".to_owned(), message: "Brand source changed; explicit token refresh required. The scene snapshot is unchanged.".to_owned(), severity: Some("warning".to_owned()), path: None });
@@ -543,9 +696,112 @@ impl SceneState {
                 expires_at_unix_ms: None,
             });
         };
+        self.validate_export_plan_preconditions(&request)?;
+        if request.format == Some(SceneExportFormat::Webp) {
+            return self.export_webp_plan(
+                &request.expected,
+                target,
+                request.output_width,
+                SceneWebpEncoding {
+                    quality: request.quality.unwrap_or(94),
+                    sharp_chroma: request.sharp_chroma.unwrap_or(false),
+                    resize_filter: request.resize_filter,
+                },
+            );
+        }
         let mut session = self.lock()?;
         session.check_expected(&request.expected)?;
         session.retain_export_plan(target)
+    }
+
+    /// Renders the compiled scene, encodes it with the found ImageMagick and
+    /// retains the WebP bytes as the export plan.
+    fn export_webp_plan(
+        &self,
+        expected: &SceneExpected,
+        target: PathBuf,
+        output_width: Option<u32>,
+        encoding: SceneWebpEncoding,
+    ) -> StudioResult<ScenePlanResponse> {
+        let _job = self
+            .shared
+            .webp_operation
+            .try_lock()
+            .map_err(|_| StudioCommandError::new(StudioReasonCode::RequestBusy))?;
+        let encoder = {
+            let mut slot = self.encoder_slot()?;
+            let settings = self.shared.webp_settings.as_deref();
+            slot.status(self.runner(), settings, &self.shared.webp_cancel);
+            slot.encoder()
+                .cloned()
+                .ok_or_else(|| StudioCommandError::new(StudioReasonCode::CapabilityUnavailable))?
+        };
+        let result =
+            self.webp_export_plan_at_width(expected, target, output_width, |raster, size| {
+                self.runner().encode_webp_at_size(
+                    raster,
+                    size,
+                    encoding,
+                    &encoder,
+                    &self.shared.webp_cancel,
+                )
+            });
+        // The install changed or vanished since it was found: look again next time.
+        if result
+            .as_ref()
+            .is_err_and(|error| error.reason_code() == StudioReasonCode::CapabilityUnavailable)
+        {
+            self.encoder_slot()?.forget();
+        }
+        result
+    }
+
+    fn webp_export_plan_at_width(
+        &self,
+        expected: &SceneExpected,
+        target: PathBuf,
+        output_width: Option<u32>,
+        encode: impl FnOnce(SceneExportRaster, (u32, u32)) -> StudioResult<EncodedSceneWebp>,
+    ) -> StudioResult<ScenePlanResponse> {
+        if !target
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
+        {
+            return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
+        }
+        let parent = get_parent_identity(&target)?;
+        let raster = self.rasterize_export(expected)?;
+        let svg_digest = raster
+            .svg_digest
+            .strip_prefix("sha256:")
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::DigestMismatch))?
+            .to_owned();
+        let dimensions = webp_export_dimensions(raster.width, raster.height, output_width)
+            .ok_or_else(|| StudioCommandError::new(StudioReasonCode::PlanInvalid))?;
+        let png_digest = raster.png_digest.clone();
+        let encoded = encode(raster, dimensions)?;
+        if !encoded.matches(&png_digest, dimensions) {
+            return Err(StudioCommandError::new(
+                StudioReasonCode::SidecarProtocolInvalid,
+            ));
+        }
+
+        let mut session = self.lock()?;
+        session.check_expected(expected)?;
+        if session.compiled_svg_digest.as_deref() != Some(&svg_digest) {
+            return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+        }
+        validate_parent_identity(&target, parent)?;
+        session.retain_scene_export(
+            target,
+            parent,
+            encoded.bytes,
+            svg_digest,
+            PlanKind::ExportWebp {
+                output_digest: encoded.output_digest,
+            },
+        )
     }
 
     pub fn export_apply(
@@ -571,13 +827,33 @@ impl SceneState {
             return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
         }
 
-        let bytes_written = publish_absent_only_bytes(&plan.target_path, &plan.bytes)?;
+        let (digest, bytes_written) = match &plan.kind {
+            PlanKind::ExportSvg => (
+                plan.canonical_digest.clone(),
+                publish_absent_only_bytes(&plan.target_path, &plan.bytes)?,
+            ),
+            PlanKind::ExportWebp { output_digest } => {
+                let digest = compute_sha256(&plan.bytes);
+                if *output_digest != format!("sha256:{digest}") {
+                    return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+                }
+                let written = publish_bound_absent_only_bytes(
+                    &plan.target_path,
+                    &plan.bytes,
+                    plan.target_parent_identity,
+                )?;
+                (digest, written)
+            }
+            PlanKind::SaveJson => {
+                return Err(StudioCommandError::new(StudioReasonCode::PlanInvalid));
+            }
+        };
 
         Ok(ScenePublicationResponse {
             published: true,
             target_display_name: Some(plan.target_display_name),
             source_id: None,
-            digest: Some(plan.canonical_digest),
+            digest: Some(digest),
             byte_count: Some(bytes_written),
         })
     }
@@ -1156,6 +1432,11 @@ mod real_boundary_tests {
                 SceneExportPlanRequest {
                     expected: exp.clone(),
                     default_name: None,
+                    format: None,
+                    output_width: None,
+                    quality: None,
+                    sharp_chroma: None,
+                    resize_filter: None,
                 },
                 Some(dir.join("scene.svg")),
             )?;
@@ -1179,6 +1460,11 @@ mod real_boundary_tests {
                 SceneExportPlanRequest {
                     expected: exp.clone(),
                     default_name: None,
+                    format: None,
+                    output_width: None,
+                    quality: None,
+                    sharp_chroma: None,
+                    resize_filter: None,
                 },
                 Some(dir.join("scene.svg")),
             )?;
@@ -1625,6 +1911,92 @@ mod real_boundary_tests {
         assert_eq!(status4.revision, 2);
 
         state.shutdown();
+        Ok(())
+    }
+
+    #[test]
+    fn validates_export_options_without_a_renderer() -> Result<(), serde_json::Error> {
+        // Independently exercise the same options gate used before the native
+        // chooser, without an authenticated scene payload or a GUI process.
+        let expected = serde_json::json!({"sessionId": "scene", "revision": 1});
+        for (options, accepted) in [
+            (serde_json::json!({}), true),
+            (
+                serde_json::json!({"format":"webp","quality":93,"sharpChroma":true}),
+                true,
+            ),
+            (serde_json::json!({"format":"webp","quality":94}), true),
+            (serde_json::json!({"format":"webp","quality":96}), true),
+            (
+                serde_json::json!({"format":"webp","sharpChroma":true}),
+                true,
+            ),
+            (
+                serde_json::json!({"format":"webp","quality":92,"sharpChroma":true}),
+                false,
+            ),
+            (
+                serde_json::json!({"format":"webp","quality":95,"sharpChroma":true}),
+                false,
+            ),
+            (serde_json::json!({"format":"svg","quality":93}), false),
+            (serde_json::json!({"format":"svg","quality":96}), false),
+            (
+                serde_json::json!({"format":"svg","sharpChroma":true}),
+                false,
+            ),
+            (serde_json::json!({"quality":96}), false),
+            (serde_json::json!({"sharpChroma":true}), false),
+            (
+                serde_json::json!({"format":"webp","outputWidth":1024}),
+                true,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":1024,"resizeFilter":"Lanczos"}),
+                false,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":1026,"resizeFilter":"Catrom"}),
+                false,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":383,"resizeFilter":"Catrom"}),
+                false,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":384,"resizeFilter":"Lanczos"}),
+                true,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":384,"resizeFilter":"Catrom"}),
+                true,
+            ),
+            (
+                serde_json::json!({"format":"webp","outputWidth":384,"resizeFilter":"Mitchell"}),
+                true,
+            ),
+            (
+                serde_json::json!({"format":"webp","resizeFilter":"Catrom"}),
+                false,
+            ),
+            (
+                serde_json::json!({"format":"svg","outputWidth":384,"resizeFilter":"Mitchell"}),
+                false,
+            ),
+            (
+                serde_json::json!({"outputWidth":384,"resizeFilter":"Mitchell"}),
+                false,
+            ),
+        ] {
+            let mut value = options;
+            value["expected"] = expected.clone();
+            let request: SceneExportPlanRequest = serde_json::from_value(value)?;
+            assert_eq!(
+                validate_export_options(&request, 1024.0, 1536.0).is_ok(),
+                accepted,
+                "{request:?}"
+            );
+        }
         Ok(())
     }
 }

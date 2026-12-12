@@ -8,6 +8,7 @@ use crate::scene::protocol_dto::{
     SceneImportResponse, SceneImportSvgRequest, SceneNewRequest, SceneOpenRequest,
     ScenePlanResponse, ScenePublicationResponse, SceneSavePlanRequest, SceneSelectionResponse,
     SceneStatusRequest, SceneStatusResponse, SceneSuggestPathRequest, SceneTokenBindRequest,
+    SceneWebpEncoderStatus,
 };
 use crate::state::scene::SceneState;
 
@@ -202,19 +203,33 @@ pub(crate) fn studio_scene_export_plan(
     state: tauri::State<'_, SceneState>,
 ) -> StudioResult<ScenePlanResponse> {
     crate::scene::protocol_dto::validate_request_size(&request, 64 * 1024)?;
-    state.validate_export_plan_preconditions(&request.expected)?;
+    state.validate_export_plan_preconditions(&request)?;
 
-    let default_name = request
-        .default_name
-        .clone()
-        .unwrap_or_else(|| "scene.svg".to_owned());
-    crate::scene::io::validate_suggested_name(&default_name)?;
+    use crate::scene::protocol_dto::SceneExportFormat;
+    let webp = request.format == Some(SceneExportFormat::Webp);
+    if webp && !state.can_export_webp() {
+        return Err(StudioCommandError::new(
+            StudioReasonCode::CapabilityUnavailable,
+        ));
+    }
+    let (title, label, extension, default) = if webp {
+        ("Export Scene as WebP", "WebP Image", "webp", "scene.webp")
+    } else {
+        (
+            "Export Scene as SVG",
+            "Scalable Vector Graphics",
+            "svg",
+            "scene.svg",
+        )
+    };
+    let default_name = request.default_name.as_deref().unwrap_or(default);
+    crate::scene::io::validate_suggested_name(default_name)?;
     let selected = app
         .dialog()
         .file()
-        .set_title("Export Scene as SVG")
-        .add_filter("Scalable Vector Graphics", &["svg"])
-        .set_file_name(&default_name)
+        .set_title(title)
+        .add_filter(label, &[extension])
+        .set_file_name(default_name)
         .blocking_save_file();
 
     let selected = selected
@@ -225,6 +240,28 @@ pub(crate) fn studio_scene_export_plan(
         .transpose()?;
 
     state.export_plan(request, selected)
+}
+
+/// Lets the user pick the ImageMagick `magick` executable WebP export uses.
+/// The host inspects it and saves the choice only if it is usable; a
+/// cancelled dialog looks in the usual places again.
+#[tauri::command(async)]
+pub(crate) fn studio_scene_choose_webp_encoder(
+    app: AppHandle,
+    state: tauri::State<'_, SceneState>,
+) -> StudioResult<SceneWebpEncoderStatus> {
+    let selected = app
+        .dialog()
+        .file()
+        .set_title("Choose ImageMagick (magick)")
+        .blocking_pick_file();
+    let selected = selected
+        .map(|s| {
+            s.into_path()
+                .map_err(|_| StudioCommandError::new(StudioReasonCode::SelectionRejected))
+        })
+        .transpose()?;
+    state.choose_webp_encoder(selected.as_deref())
 }
 
 #[tauri::command(async)]

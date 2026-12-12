@@ -1,5 +1,30 @@
 import React from "react";
-import type { ScenePlanResponse, ScenePresetName, SceneProfile } from "../types";
+import type {
+  Artboard, SceneExportFormat, ScenePlanResponse, ScenePresetName, SceneProfile, SceneWebpEncoderStatus,
+  SceneWebpQuality, SceneWebpResizeFilter,
+} from "../types";
+
+/** An export plan with the WebP options it was asked for, for the confirmation line. */
+export type PendingExportPlan = ScenePlanResponse & {
+  requestedOutputWidth?: number | undefined;
+  requestedQuality?: SceneWebpQuality | undefined;
+  sharpChroma?: boolean | undefined;
+  requestedResizeFilter?: SceneWebpResizeFilter | undefined;
+};
+
+const WEBP_RESIZE_FILTERS = ["Lanczos", "Catrom", "Mitchell"] as const;
+const WEBP_RESIZE_FILTER_LABEL = {
+  Lanczos: "Lanczos",
+  Catrom: "Catmull–Rom",
+  Mitchell: "Mitchell",
+} satisfies Record<SceneWebpResizeFilter, string>;
+
+const WEBP_QUALITIES = [93, 94, 96] as const;
+const WEBP_QUALITY_LABEL = {
+  93: "Compact (93)",
+  94: "Standard (94)",
+  96: "Fine detail (96)",
+} satisfies Record<SceneWebpQuality, string>;
 
 export interface ActionToolbarProps {
   revision: number;
@@ -8,15 +33,25 @@ export interface ActionToolbarProps {
   dirty: boolean;
   isActionInProgress: boolean;
   canSaveOrExport?: boolean | undefined;
+  /** What the host found for WebP export; WebP controls stay hidden without it. */
+  webpEncoder?: SceneWebpEncoderStatus | undefined;
+  exportArtboard?: Artboard | undefined;
   pendingSavePlan: ScenePlanResponse | null;
-  pendingExportPlan: ScenePlanResponse | null;
+  pendingExportPlan: PendingExportPlan | null;
   onNewScene: (preset: ScenePresetName, profile: SceneProfile) => void;
   onOpenScene: () => void;
   onImportSvg: () => void;
   onInitiateSavePlan: () => void;
   onApplySavePlan: (planId: string) => void;
   onCancelSavePlan: () => void;
-  onInitiateExportPlan: () => void;
+  onInitiateExportPlan: (
+    format?: SceneExportFormat,
+    outputWidth?: number,
+    quality?: SceneWebpQuality,
+    sharpChroma?: boolean,
+    resizeFilter?: SceneWebpResizeFilter,
+  ) => void;
+  onChooseWebpEncoder?: (() => void) | undefined;
   onApplyExportPlan: (planId: string) => void;
   onCancelExportPlan: () => void;
   onBindTokens: () => void;
@@ -29,6 +64,8 @@ export function ActionToolbar({
   dirty,
   isActionInProgress,
   canSaveOrExport = true,
+  webpEncoder,
+  exportArtboard,
   pendingSavePlan,
   pendingExportPlan,
   onNewScene,
@@ -40,11 +77,24 @@ export function ActionToolbar({
   onInitiateExportPlan,
   onApplyExportPlan,
   onCancelExportPlan,
+  onChooseWebpEncoder,
   onBindTokens,
 }: ActionToolbarProps) {
   const [showNewModal, setShowNewModal] = React.useState(false);
   const [newPreset, setNewPreset] = React.useState<ScenePresetName>("hero");
   const [newProfile, setNewProfile] = React.useState<SceneProfile>("illustration");
+  const [webpWidth, setWebpWidth] = React.useState<number>(0);
+  const [webpQuality, setWebpQuality] = React.useState<SceneWebpQuality>(94);
+  const [sharpChroma, setSharpChroma] = React.useState(false);
+  const [resizeFilter, setResizeFilter] = React.useState<SceneWebpResizeFilter>("Lanczos");
+  const canExportWebp = webpEncoder?.state === "ready";
+  const needsEncoder = webpEncoder?.state === "missing" || webpEncoder?.state === "refused";
+  const responsiveWidths = exportArtboard && Number.isInteger(exportArtboard.width)
+    && Number.isInteger(exportArtboard.height) && exportArtboard.height > 0
+    ? [384, 512, 768].filter(width => width < exportArtboard.width
+      && (exportArtboard.height * width) % exportArtboard.width === 0)
+    : [];
+  const selectedWidth = responsiveWidths.includes(webpWidth) ? webpWidth : 0;
 
   return (
     <header className="action-toolbar" data-testid="action-toolbar">
@@ -137,12 +187,12 @@ export function ActionToolbar({
           </div>
         )}
 
-        {/* Export SVG Plan / Apply Workflow */}
+        {/* Export plan and confirmation */}
         {!pendingExportPlan ? (
           <button
             type="button"
             className="toolbar-btn"
-            onClick={onInitiateExportPlan}
+            onClick={() => onInitiateExportPlan()}
             disabled={isActionInProgress || !canSaveOrExport}
             aria-label="Export SVG Plan"
             title={!canSaveOrExport ? "Compilation evidence required before publishing" : undefined}
@@ -152,8 +202,22 @@ export function ActionToolbar({
         ) : (
           <div className="plan-confirmation-box" data-testid="export-plan-box">
             <span className="plan-label">
-              Export to: {pendingExportPlan.targetDisplayName ?? "export.svg"}
+              Export to: {pendingExportPlan.targetDisplayName
+                ?? (pendingExportPlan.targetKind === "webp" ? "scene.webp" : "scene.svg")}
             </span>
+            {pendingExportPlan.targetKind === "webp" && (
+              <span className="plan-label">
+                {pendingExportPlan.requestedOutputWidth === undefined
+                  ? "Original width"
+                  : `${pendingExportPlan.requestedOutputWidth} px wide`}
+                {" · "}
+                {WEBP_QUALITY_LABEL[pendingExportPlan.requestedQuality ?? 94]}
+                {pendingExportPlan.sharpChroma && " · Sharp chroma"}
+                {pendingExportPlan.requestedResizeFilter && (
+                  <>{" · "}{WEBP_RESIZE_FILTER_LABEL[pendingExportPlan.requestedResizeFilter]}</>
+                )}
+              </span>
+            )}
             <button
               type="button"
               className="toolbar-btn confirm-btn"
@@ -173,6 +237,93 @@ export function ActionToolbar({
               ✕
             </button>
           </div>
+        )}
+
+        {canExportWebp && !pendingExportPlan && (
+          <>
+            {responsiveWidths.length > 0 && (
+              <select
+                className="toolbar-btn"
+                aria-label="WebP width"
+                value={selectedWidth}
+                onChange={event => setWebpWidth(Number(event.currentTarget.value))}
+                disabled={isActionInProgress || !canSaveOrExport}
+              >
+                <option value={0}>Original width</option>
+                {responsiveWidths.map(width => <option key={width} value={width}>{width} px</option>)}
+              </select>
+            )}
+            {selectedWidth > 0 && (
+              <select
+                className="toolbar-btn"
+                aria-label="WebP resize filter"
+                value={resizeFilter}
+                onChange={event => {
+                  const selected = event.currentTarget.value;
+                  const filter = WEBP_RESIZE_FILTERS.find(option => option === selected);
+                  if (filter !== undefined) setResizeFilter(filter);
+                }}
+                disabled={isActionInProgress || !canSaveOrExport}
+              >
+                {WEBP_RESIZE_FILTERS.map(filter => (
+                  <option key={filter} value={filter}>{WEBP_RESIZE_FILTER_LABEL[filter]}</option>
+                ))}
+              </select>
+            )}
+            <select
+              className="toolbar-btn"
+              aria-label="WebP quality"
+              value={webpQuality}
+              onChange={event => {
+                const selected = Number(event.currentTarget.value);
+                setWebpQuality(WEBP_QUALITIES.find(quality => quality === selected) ?? 94);
+              }}
+              disabled={isActionInProgress || !canSaveOrExport}
+            >
+              {WEBP_QUALITIES.map(quality => (
+                <option key={quality} value={quality}>{WEBP_QUALITY_LABEL[quality]}</option>
+              ))}
+            </select>
+            <label>
+              <input
+                type="checkbox"
+                checked={sharpChroma}
+                onChange={event => setSharpChroma(event.currentTarget.checked)}
+                disabled={isActionInProgress || !canSaveOrExport}
+              />
+              Sharp chroma
+            </label>
+            <button
+              type="button"
+              className="toolbar-btn"
+              onClick={() => onInitiateExportPlan(
+                "webp", selectedWidth || undefined, webpQuality === 94 ? undefined : webpQuality, sharpChroma || undefined,
+                selectedWidth > 0 && resizeFilter !== "Lanczos" ? resizeFilter : undefined,
+              )}
+              disabled={isActionInProgress || !canSaveOrExport}
+              aria-label="Export WebP Plan"
+              title={webpEncoder?.version ? `ImageMagick ${webpEncoder.version}` : undefined}
+            >
+              Export WebP…
+            </button>
+          </>
+        )}
+
+        {needsEncoder && !pendingExportPlan && (
+          <span className="plan-label" role="status" data-testid="webp-encoder-message">
+            {webpEncoder?.message}
+            {onChooseWebpEncoder && (
+              <button
+                type="button"
+                className="toolbar-btn"
+                onClick={onChooseWebpEncoder}
+                disabled={isActionInProgress}
+                aria-label="Choose ImageMagick"
+              >
+                Choose ImageMagick…
+              </button>
+            )}
+          </span>
         )}
 
         {/* Token Bind */}

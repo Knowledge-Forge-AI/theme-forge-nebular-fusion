@@ -14,7 +14,7 @@ export const DENSE_SCENE_DIR = "tools/dense-scene";
 export const DENSE_CLOSURE_SCHEMA = "nebular-dense-scene-closure-v1";
 const PINS_SCHEMA = "nebular-dense-scene-pins-v1";
 const CORE_KEY = "core";
-const ADAPTER_FILES = ["scene-batch.js", "scene-engine.mjs"];
+const ADAPTER_FILES = ["scene-batch.js", "scene-engine.mjs", "scene-webp-worker.mjs"];
 export const RENDERER = "node_modules/@resvg/resvg-wasm/index_bg.wasm";
 export const RENDERER_SHA256 = "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70";
 export const MAX_FILES = 256;
@@ -29,11 +29,14 @@ function ensure(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-/** The core package.json the worker sees: only the scene export, no install scripts. */
+/** The core package.json the workers see: only the scene and WebP exports, no install scripts. */
 export function corePackageText(version) {
   return `${JSON.stringify({
     name: "@knowledge-forge-ai/theme-forge-stellar-burst", version, type: "module",
-    license: "AGPL-3.0-or-later", exports: { "./scene/v1": "./dist/scene/index.js" },
+    license: "AGPL-3.0-or-later", exports: {
+      "./scene/v1": "./dist/scene/index.js",
+      "./illustration/derivative": "./dist/illustration/derivative.js",
+    },
   }, null, 2)}\n`;
 }
 
@@ -82,7 +85,7 @@ export function checkClosureFiles(files) {
   ensure(files.length > 0 && files.length <= MAX_FILES, "dense Scene closure file count refused");
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
   ensure(total <= MAX_BYTES, "dense Scene closure exceeds the payload bound");
-  for (const required of ["bin/scene-batch.js", "bin/scene-engine.mjs", "package.json",
+  for (const required of ["bin/scene-batch.js", "bin/scene-engine.mjs", "bin/scene-webp-worker.mjs", "package.json",
     "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json", RENDERER]) {
     ensure(files.some(file => file.path === required), `dense Scene closure lacks ${required}`);
   }
