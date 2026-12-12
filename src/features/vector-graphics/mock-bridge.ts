@@ -319,6 +319,26 @@ export class MockVectorGraphicsBridge implements VectorGraphicsBridge {
           nextScene = { ...nextScene, elements };
           break;
         }
+        case "appendChildGroup":
+        case "removeChildGroup": {
+          const reject = () => new Error("Child group selection rejected");
+          const parents = nextScene.elements.filter(element => element.id === op.parentGroupId);
+          const parent = parents[0];
+          if (parents.length !== 1 || parent?.type !== "group") throw reject();
+          let children: typeof parent.children;
+          if (op.type === "appendChildGroup") {
+            if (!op.group.id || op.group.id === parent.id || !op.group.children.length
+                || parent.children.some(child => child.id === op.group.id)) throw reject();
+            children = [...parent.children, op.group];
+          } else {
+            const matches = parent.children.filter(child => child.id === op.groupId);
+            if (parent.children.length === 1 || matches.length !== 1 || matches[0]?.type !== "group") throw reject();
+            children = parent.children.filter(child => child.id !== op.groupId);
+          }
+          const elements = nextScene.elements.map(element => element === parent ? { ...parent, children } : element);
+          nextScene = { ...nextScene, elements };
+          break;
+        }
         case "removeElement": {
           const elements = nextScene.elements.filter((el) => el.id !== op.id);
           nextScene = { ...nextScene, elements };

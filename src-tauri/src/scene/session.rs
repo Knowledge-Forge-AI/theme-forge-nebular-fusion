@@ -128,6 +128,74 @@ fn element_id(element: &SceneElement) -> Option<&str> {
     }
 }
 
+fn direct_group_children<'a>(
+    elements: &'a mut [SceneElement],
+    parent_group_id: &str,
+) -> StudioResult<&'a mut Vec<SceneElement>> {
+    let reject = || StudioCommandError::new(StudioReasonCode::SelectionRejected);
+    let mut matches = elements
+        .iter_mut()
+        .filter(|element| element_id(element) == Some(parent_group_id));
+    let parent = matches.next().ok_or_else(reject)?;
+    if matches.next().is_some() {
+        return Err(reject());
+    }
+    match parent {
+        SceneElement::Group { children, .. } => Ok(children),
+        _ => Err(reject()),
+    }
+}
+
+fn append_child_group(
+    elements: &mut [SceneElement],
+    parent_group_id: &str,
+    group: SceneElement,
+) -> StudioResult<()> {
+    let reject = || StudioCommandError::new(StudioReasonCode::SelectionRejected);
+    let SceneElement::Group {
+        id: Some(id),
+        children,
+        ..
+    } = &group
+    else {
+        return Err(reject());
+    };
+    if id.is_empty() || children.is_empty() || id == parent_group_id {
+        return Err(reject());
+    }
+    let children = direct_group_children(elements, parent_group_id)?;
+    if children
+        .iter()
+        .any(|child| element_id(child) == Some(id.as_str()))
+    {
+        return Err(reject());
+    }
+    children.push(group);
+    Ok(())
+}
+
+fn remove_child_group(
+    elements: &mut [SceneElement],
+    parent_group_id: &str,
+    group_id: &str,
+) -> StudioResult<()> {
+    let reject = || StudioCommandError::new(StudioReasonCode::SelectionRejected);
+    let children = direct_group_children(elements, parent_group_id)?;
+    if children.len() <= 1 {
+        return Err(reject());
+    }
+    let mut indices = children
+        .iter()
+        .enumerate()
+        .filter_map(|(index, child)| (element_id(child) == Some(group_id)).then_some(index));
+    let index = indices.next().ok_or_else(reject)?;
+    if indices.next().is_some() || !matches!(children[index], SceneElement::Group { .. }) {
+        return Err(reject());
+    }
+    children.remove(index);
+    Ok(())
+}
+
 impl Default for SceneSession {
     fn default() -> Self {
         Self::new()
@@ -434,6 +502,18 @@ impl SceneSession {
                     if !found {
                         return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
                     }
+                }
+                SceneEditOperation::AppendChildGroup {
+                    parent_group_id,
+                    group,
+                } => {
+                    append_child_group(&mut tentative.elements, &parent_group_id, group)?;
+                }
+                SceneEditOperation::RemoveChildGroup {
+                    parent_group_id,
+                    group_id,
+                } => {
+                    remove_child_group(&mut tentative.elements, &parent_group_id, &group_id)?;
                 }
                 SceneEditOperation::RemoveElement { id } => {
                     tentative.elements.retain(|el| element_id(el) != Some(&id));
