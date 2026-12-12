@@ -1,6 +1,7 @@
 # Porting maintained Studio features to public Nebular
 
-Status: draft, December 11, 2026. Plan only; nothing is ported yet.
+Status: draft, December 11, 2026. The encoder is decided (see below);
+nothing is ported yet.
 
 ## Context
 
@@ -62,6 +63,25 @@ Options for release builds:
 - **WebP export only where a pinned ImageMagick exists** (nix-source builds).
   Release builds ship SVG export only.
 
+**Decision (December 11):** release builds use an ImageMagick the user
+installs. This matches the Stellar Burst CLI, which runs `magick` from
+`PATH` and scopes its receipts to the same host and ImageMagick version.
+Consequences:
+
+- Burst needs a mode that runs a user-chosen ImageMagick and records its
+  path, version and digest in the receipt; the current bound mode accepts
+  only a root-owned `/nix/store` entry.
+- Nebular finds ImageMagick itself, because apps opened from the Finder don't
+  get the shell's `PATH`: the usual install locations, or a file the user
+  picks.
+- WebP export is optional. Without ImageMagick the export says to install
+  ImageMagick 7, and SVG export keeps working.
+- Byte-identical output holds only for the same ImageMagick build. The
+  qualified CLI pins stay the reference for the pinned Nix build, which
+  nix-source builds keep using.
+- Check that Nebular's macOS signing allows running an outside program: the
+  hardened runtime does; the App Sandbox wouldn't.
+
 ## Port order
 
 For the SVG-first illustration roadmap, in this order, each a PR into
@@ -78,9 +98,9 @@ For the SVG-first illustration roadmap, in this order, each a PR into
    the 119 integrated frontend cases from the maintained run, the native
    decoder tests, and Cloe's 16 of 75 vertical and 16 of 87 horizontal
    suggestions.
-3. **Desktop WebP export**, after the encoder decision. Proof: the Hikari and
+3. **Desktop WebP export** with a user-installed ImageMagick. Proof: the Hikari and
    Rei Ai exports matching the CLI byte for byte (183,954 and 300,988 bytes),
-   or new pins if the encoder changes.
+   with the pinned Nix ImageMagick, and a clear message when none is found.
 
 Steps 1 and 2 don't depend on the WebP export. The native GUI checks
 (native picker, Ventura) remain attended checks after each step.
