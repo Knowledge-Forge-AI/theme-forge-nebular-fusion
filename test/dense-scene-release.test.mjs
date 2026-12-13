@@ -4,7 +4,7 @@
 // (docs/specs/dense-scene-production-build.md, "The release route").
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,22 @@ describe("release Scene bindings", () => {
     const derived = await deriveReleaseSceneBinding("x86_64-unknown-linux-gnu", studio);
     expect(derived.sourceIdentity).not.toBe((await readReleaseSceneBinding("x86_64-unknown-linux-gnu")).sourceIdentity);
     await expect(checkReleaseSceneBindings(studio)).rejects.toThrow(/differs from the committed closure/u);
+  });
+
+  it("derives bindings when the temporary directory is reached through a symlink", async () => {
+    // macOS runners' temporary directory is under /var, a symlink to /private/var.
+    const real = join(root, "real-tmp");
+    const link = join(root, "link-tmp");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = link;
+    try {
+      await expect(checkReleaseSceneBindings()).resolves.toBeUndefined();
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
   });
 
   it("refuses a target without a release binding", async () => {
