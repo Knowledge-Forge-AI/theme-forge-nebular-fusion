@@ -32,6 +32,9 @@ export function classifyEnvironmentKey(key) {
     return { type: "locator", multi: true };
   }
   if (key === "MACOSX_DEPLOYMENT_TARGET") return { type: "semantic" };
+  // The ImageMagick a nix-source build bakes in for WebP export
+  // (src-tauri/src/state/webp_encoder.rs reads it with option_env!).
+  if (key === "NEBULAR_WEBP_MAGICK") return { type: "semantic" };
   if (/^NIX_CC_WRAPPER_TARGET_(?:BUILD|HOST|TARGET)_[a-zA-Z0-9_]+$/.test(key)) return { type: "semantic" };
   if (/^NIX_(?:CFLAGS_COMPILE|LDFLAGS)(?:_FOR_BUILD|_FOR_TARGET)?$/.test(key)) return { type: "semantic" };
   return null;

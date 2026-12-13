@@ -457,6 +457,40 @@ test("Darwin deployment target settings may raise but not lower the 13.3 product
   }
 });
 
+test("a nix-source build may bind a Nix store ImageMagick for WebP export", async t => {
+  const { inputs } = await fixture(t);
+  const magick = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-imagemagick-7.1.2-8/bin/magick";
+  const bind = async value => {
+    const environment = { NEBULAR_WEBP_MAGICK: value };
+    inputs.settings = await createBuildSettings({ environment });
+    inputs.execution = { environment: structuredClone(environment) };
+  };
+  // Absent, nothing is baked in and nothing is claimed.
+  inputs.mode = "nix-source";
+  assert.equal(Object.hasOwn((await validateBuildInputs(inputs)).claims.settings.environment.semantic, "NEBULAR_WEBP_MAGICK"), false);
+  await bind(magick);
+  assert.equal((await validateBuildInputs(inputs)).claims.settings.environment.semantic.NEBULAR_WEBP_MAGICK, magick);
+  // The bound path changes the settings identity, and drift is refused.
+  const other = await createBuildSettings({ environment: { NEBULAR_WEBP_MAGICK: magick.replace("7.1.2-8", "7.1.2-9") } });
+  assert.notEqual(other.identity, inputs.settings.identity);
+  inputs.execution.environment.NEBULAR_WEBP_MAGICK = magick.replace("7.1.2-8", "7.1.2-9");
+  await assert.rejects(validateBuildInputs(inputs), /NEBULAR_WEBP_MAGICK semantic setting mismatch/);
+  // Release (portable-source) builds never bake a path in.
+  await bind(magick);
+  inputs.mode = "portable-source";
+  assert.throws(() => buildInputClaims(inputs), /NEBULAR_WEBP_MAGICK is only admitted for nix-source builds/);
+  inputs.mode = "nix-source";
+  for (const value of ["", "magick", "/usr/bin/magick", "/opt/homebrew/bin/magick",
+    "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-imagemagick/bin/convert",
+    "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-imagemagick/bin/../bin/magick",
+    "/nix/store/short-imagemagick/bin/magick",
+    "/nix/store/0123456789abcdeghijklmnpqrsvwxyz-imagemagick/bin/magick",
+    `${magick}\n`, `${magick} `]) {
+    await bind(value);
+    assert.throws(() => buildInputClaims(inputs), /NEBULAR_WEBP_MAGICK must be a \/nix\/store\/<hash>-<name>\/bin\/magick path/, JSON.stringify(value));
+  }
+});
+
 test("non-Darwin targets do not inherit the Darwin deployment floor and keep exact parity", async t => {
   const { inputs } = await fixture(t);
   inputs.target = TARGETS[1].triple;

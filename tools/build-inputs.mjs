@@ -62,6 +62,18 @@ function requireDarwinDeploymentTarget(value) {
   }
 }
 
+// A store path a nix-source build compiles in as the first place WebP export
+// looks for ImageMagick: /nix/store/<hash>-<name>/bin/magick, nothing else.
+const NIX_STORE_MAGICK = /^\/nix\/store\/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+\/bin\/magick$/;
+
+/** @param {string} mode @param {unknown} value */
+function requireWebpMagick(mode, value) {
+  if (mode !== "nix-source") fail("NEBULAR_WEBP_MAGICK is only admitted for nix-source builds");
+  if (typeof value !== "string" || !NIX_STORE_MAGICK.test(value) || value.split("/").some(part => part === "." || part === "..")) {
+    fail("NEBULAR_WEBP_MAGICK must be a /nix/store/<hash>-<name>/bin/magick path");
+  }
+}
+
 /** @param {JsonRecord} inputs @returns {BuildClaims} */
 export function buildInputClaims(inputs) {
   if (!inputs || inputs.schema !== "nebular-build-inputs-v1") fail("unsupported authority schema");
@@ -95,6 +107,9 @@ export function buildInputClaims(inputs) {
   const settings = buildSettingsClaims(authority.settings);
   if (target.os === "darwin" && Object.hasOwn(settings.environment.semantic, "MACOSX_DEPLOYMENT_TARGET")) {
     requireDarwinDeploymentTarget(settings.environment.semantic.MACOSX_DEPLOYMENT_TARGET);
+  }
+  if (Object.hasOwn(settings.environment.semantic, "NEBULAR_WEBP_MAGICK")) {
+    requireWebpMagick(authority.mode, settings.environment.semantic.NEBULAR_WEBP_MAGICK);
   }
   if (authority.source.version !== CANDIDATE_VERSION) fail("candidate version mismatch");
   /** @type {BuildClaims} */
