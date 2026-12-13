@@ -118,7 +118,7 @@ For the SVG-first illustration roadmap, in this order, each a PR into
    vector-graphics suite (104 tests), the native decoder and runner tests,
    a framed suggestion test against the real Burst engine, and Cloe's
    `trace-detail-1139` suggestions through the Nix-built app (see the PR).
-4. **Desktop WebP export** with a user-installed ImageMagick, in two parts.
+4. **Desktop WebP export** (done) with a user-installed ImageMagick, in two parts.
    The maintained export encodes from a full-size PNG of the compiled scene,
    which its JSON worker rendered; the framed route had no way to ask for one.
    - **4a, full-size scene rendering** (done): the framed adapter accepts
@@ -140,7 +140,11 @@ For the SVG-first illustration roadmap, in this order, each a PR into
      - **Finding ImageMagick** (`state/webp_encoder.rs`): the user's saved
        choice first, then `/opt/homebrew/bin`, `/usr/local/bin`,
        `/opt/local/bin` and `/usr/bin`. A nix-source build can bake its pinned
-       ImageMagick in with `NEBULAR_WEBP_MAGICK` at compile time. The choice
+       ImageMagick in with `NEBULAR_WEBP_MAGICK` at compile time, searched
+       first. The build inputs record it as a semantic setting, so the
+       settings identity and receipt bind it, and they admit it only for
+       `nix-source` builds and only as `/nix/store/<hash>-<name>/bin/magick`.
+       The nixpkgs package sets it when it moves to this release. The choice
        is saved in `scene-preferences/webp-encoder.json` in the app config
        folder, only after inspection passes; the path never reaches the page,
        which sees only ready, missing, refused or unsupported, the version and
@@ -167,7 +171,7 @@ roadmap. On December 12 the maintainer decided both ship in this cycle's
 Nebular release. Neither can be ported on its own: each needs a change in
 another public repository first.
 
-5. **Illustration panel.** The panel opens an illustration carrier folder,
+5. **Illustration panel** (done: Burst #66, Nebular #43). The panel opens an illustration carrier folder,
    lists its derivatives and previews one (`studio_select_illustration`,
    `studio_illustration_preview`). It talks to the Burst sidecar over studio
    protocol 1.3, which adds `illustration.open` and
@@ -185,7 +189,8 @@ another public repository first.
      commands (about 1,280 lines of Rust); the panel, bridge and preview
      (about 830 lines of TypeScript) with its fixtures; and the smoke driver.
      The Burst pin moves to an archive with 5a.
-6. **Materials.** The Application Theme lab compiles a paired profile's
+6. **Materials** (done: Odysseus #9, Sail #19, Nebular #45 and #47, Loom #25).
+   The Application Theme lab compiles a paired profile's
    material settings (panel and border opacity, blur, saturation, and whether
    to keep transparency when the system asks to reduce it) into Solar Sail
    material output and previews it.
@@ -204,8 +209,10 @@ another public repository first.
      byte-identical to today.
    - **6b, Solar Sail:** the material compiler, emitter, validator and types
      (about 740 lines) and `compilePairedV2SolarMaterial` (434 lines), on
-     the vendored Odysseus. Loom accepts the group and ignores it, since
-     Starlight has no material target yet.
+     the vendored Odysseus. Loom needs no material support: it never reads
+     paired profiles and doesn't export its vendored paired-v2 code. Loom #25
+     re-vendored Odysseus at the same commit as Sail anyway, so both engines
+     ship one Odysseus.
    - **6c, Nebular:** the material compile adapter (571 lines), the
      admission and route tools with their parser closure (about 1,700
      lines), `app_theme` host changes, the `studio_app_theme_paired_material_compile`
@@ -224,6 +231,14 @@ another public repository first.
      profile with and without a replacement. The pin moves to the
      published Sail 0.4.0 tarball when it is released; its bytes should
      match.
+   - **Found in CI (#47):** the adapter's new `material-compile.mjs`, which
+     `solar-sail-adapter.mjs` imports, was missing from both checks of the
+     `solar-sail-adapter` folder. The release builds rejected the folder,
+     and a packaged app would have refused the paired-v2 adapter at launch.
+     #47 admits the file in both checks and byte-pins it in the runner next
+     to the adapter. Local tests missed it because those checks run only in
+     a complete native preparation, and the Rust tests build their own
+     adapter folders.
 
 Steps 5 and 6 are independent of each other, so either can go first.
 
