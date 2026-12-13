@@ -34,11 +34,42 @@ import type {
   AppThemeOpenedDocument,
   AppThemeOpenProfileResponse,
   AppThemeSaveProfileRequest,
+  CompleteMaterialReplacement,
+  MaterialCompileErrorCode,
+  MaterialControls,
+  MaterialModeControls,
+  MaterialPreview,
   ProfileSaveMode,
   PairedProfile,
   ThemeDiagnostic,
   OwnerBindingRecord,
 } from "./types";
+
+const DEFAULT_MATERIAL_MODE_CONTROLS: MaterialModeControls = {
+  panelAlpha: 0.74,
+  borderAlpha: 0.42,
+  blur: "4px",
+  saturation: 1.15,
+  reducedTransparency: "preserve",
+};
+
+const MATERIAL_ERROR_MESSAGES: Record<MaterialCompileErrorCode, string> = {
+  REQUEST_REJECTED: "Material preview request was rejected.",
+  SOURCE_REJECTED: "The verified source profile was rejected.",
+  API_UNAVAILABLE: "The native material compiler is unavailable.",
+  COMPILATION_REJECTED: "Material compilation was rejected.",
+  INTERNAL_FAILURE: "Material compilation failed.",
+};
+
+function createDefaultMaterialControls(): MaterialControls {
+  return {
+    material: {
+      light: { ...DEFAULT_MATERIAL_MODE_CONTROLS },
+      dark: { ...DEFAULT_MATERIAL_MODE_CONTROLS },
+    },
+    solidFallback: "source-tint",
+  };
+}
 
 function isDigest(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -143,6 +174,11 @@ export function ApplicationThemeLab({
   const pairedV2PacketBridge = propPairedV2PacketBridge ?? nativePairedV2PacketBridge;
   const [profile, setProfile] = useState<PairedProfile>(() => JSON.parse(JSON.stringify(BUILTIN_FORGE_CONSOLE_PROFILE)));
   const [activeDocument, setActiveDocument] = useState<AppThemeOpenedDocument | null>(null);
+  const [materialControls, setMaterialControls] = useState<MaterialControls>({ solidFallback: "source-tint" });
+  const [materialPreview, setMaterialPreview] = useState<MaterialPreview | null>(null);
+  const [materialPreviewRevision, setMaterialPreviewRevision] = useState<number | null>(null);
+  const [isMaterialCompiling, setIsMaterialCompiling] = useState<boolean>(false);
+  const [materialError, setMaterialError] = useState<string | null>(null);
   const [custodyPairedV2Input, setCustodyPairedV2Input] = useState<PairedV2OpenInput | null>(null);
   const [detachedPairedV2Input, setDetachedPairedV2Input] = useState<PairedV2DetachedOpenInput | null>(null);
   const [pairedV2WorkflowState, setPairedV2WorkflowState] = useState<PairedV2WorkflowState | null>(null);
@@ -323,6 +359,36 @@ export function ApplicationThemeLab({
   const compileOpSeqRef = useRef<number>(0);
   const activeCompileOpIdRef = useRef<number | null>(null);
   const isMountedRef = useRef<boolean>(true);
+  const materialRequestSeqRef = useRef<number>(0);
+  // The native material compile reads the document bytes as opened, so it is
+  // offered only for a verified, source-bound v2 document without unsaved
+  // native authoring edits.
+  const canPreviewMaterial = Boolean(
+    activeDocument
+      && activeDocument.schemaVersion === "tf-paired-profile-v2"
+      && activeDocument.verificationStatus === "verified"
+      && activeDocument.semantic === "validated"
+      && !activeDocument.editable
+      && activeDocument.ownerBinding?.verificationStatus === "verified"
+      && !pairedV2Dirty,
+  );
+
+  const clearMaterialPreview = useCallback(() => {
+    materialRequestSeqRef.current += 1;
+    setMaterialPreview(null);
+    setMaterialPreviewRevision(null);
+    setMaterialError(null);
+    setIsMaterialCompiling(false);
+  }, []);
+
+  const handleMaterialControlsChange = useCallback((next: MaterialControls) => {
+    clearMaterialPreview();
+    setMaterialControls(next);
+  }, [clearMaterialPreview]);
+
+  useEffect(() => {
+    if (pairedV2Dirty) clearMaterialPreview();
+  }, [pairedV2Dirty, clearMaterialPreview]);
   const appearanceOwnerRef = useRef<EditorHandle | null>(null);
 
   useLayoutEffect(() => {
@@ -482,12 +548,60 @@ export function ApplicationThemeLab({
 
   const handleProfileChange = (updater: (prev: PairedProfile) => PairedProfile) => {
     if (isReadOnly) return;
+    clearMaterialPreview();
     editRevRef.current += 1;
     setCurrentSolarSailCss(null);
     setCurrentStarlightCss(null);
     setProfile(updater);
     setDirty(true);
   };
+
+  const handleMaterialPreview = useCallback(async () => {
+    if (!canPreviewMaterial || !activeDocument || isMaterialCompiling) return;
+
+    const requestId = ++materialRequestSeqRef.current;
+    const documentId = activeDocument.documentId;
+    const targetDocGen = docGenRef.current;
+    const targetUiRevision = editRevRef.current;
+    setMaterialPreview(null);
+    setMaterialPreviewRevision(null);
+    setMaterialError(null);
+    setIsMaterialCompiling(true);
+
+    try {
+      const result = await bridge.pairedMaterialCompile(documentId, materialControls, targetUiRevision);
+      if (
+        !isMountedRef.current
+        || materialRequestSeqRef.current !== requestId
+        || docGenRef.current !== targetDocGen
+        || editRevRef.current !== targetUiRevision
+      ) {
+        return;
+      }
+      if (result.uiRevision !== targetUiRevision) {
+        setMaterialError("Material preview is stale and was discarded.");
+        return;
+      }
+      if (result.status !== "success" || !result.valid || !result.preview) {
+        setMaterialError(
+          (result.errorCode && MATERIAL_ERROR_MESSAGES[result.errorCode])
+            || "Material preview was rejected.",
+        );
+        return;
+      }
+      setMaterialPreview(result.preview);
+      setMaterialPreviewRevision(targetUiRevision);
+      setActionMessage("Nebular material preview updated.");
+    } catch {
+      if (isMountedRef.current && materialRequestSeqRef.current === requestId) {
+        setMaterialError("Material preview failed.");
+      }
+    } finally {
+      if (isMountedRef.current && materialRequestSeqRef.current === requestId) {
+        setIsMaterialCompiling(false);
+      }
+    }
+  }, [activeDocument, bridge, canPreviewMaterial, isMaterialCompiling, materialControls]);
 
   const handleReset = async () => {
     if (resetPending || pairedV2Pending || pairedV2SelectionPending || pairedV2ReopenPending) {
@@ -501,6 +615,7 @@ export function ApplicationThemeLab({
     }
     editRevRef.current += 1;
     const resetGeneration = ++docGenRef.current;
+    clearMaterialPreview();
     const resetOpenGeneration = ++openGenerationRef.current;
     setResetPending(true);
     try {
@@ -537,6 +652,7 @@ export function ApplicationThemeLab({
     setCurrentStarlightCss(null);
     setSolarSailCss("");
     setStarlightCss("");
+    setMaterialControls({ solidFallback: "source-tint" });
 
     setActionMessage("Editor reset to its bundled profile. Selected application appearance is unchanged.");
     void refreshStatus();
@@ -614,6 +730,8 @@ export function ApplicationThemeLab({
     editRevRef.current += 1;
     const newRev = editRevRef.current;
     docGenRef.current += 1;
+    clearMaterialPreview();
+    setMaterialControls({ solidFallback: "source-tint" });
     const document = res.document;
     const nextCustodyInput = document.schemaVersion === "tf-paired-profile-v2" && pairedV2Bridge !== undefined
       ? verifiedDirectV2Input(document, statusAfterOpen)
@@ -1011,6 +1129,10 @@ export function ApplicationThemeLab({
   };
 
   const currentColors = profile.palette[themeMode];
+  const currentMaterialPreview =
+    canPreviewMaterial && materialPreview && materialPreviewRevision === editRevRef.current
+      ? materialPreview
+      : null;
   const editorDirty = dirty || pairedV2Dirty;
   const pairedV2InteractionBusy = Boolean(
     pairedV2Pending
@@ -1378,6 +1500,17 @@ export function ApplicationThemeLab({
             </>
           )}
 
+          {canPreviewMaterial ? (
+            <MaterialPreviewControls
+              controls={materialControls}
+              preview={currentMaterialPreview}
+              error={materialError}
+              isCompiling={isMaterialCompiling}
+              onControlsChange={handleMaterialControlsChange}
+              onPreview={() => void handleMaterialPreview()}
+            />
+          ) : null}
+
           {diagnostics.length > 0 ? (
             <div style={{ marginTop: "1.5rem" }}>
               <h4>Diagnostics</h4>
@@ -1399,11 +1532,14 @@ export function ApplicationThemeLab({
             </h3>
 
             <ApplicationPreview
-              css={solarSailCss}
-              revision={revision}
+              css={currentMaterialPreview ? currentMaterialPreview.baseCss : solarSailCss}
+              materialCss={currentMaterialPreview?.materialCss ?? null}
+              revision={currentMaterialPreview ? (materialPreviewRevision ?? revision) : revision}
               mode={themeMode}
               onModeChange={setThemeMode}
-              stale={currentSolarSailCss === null || compiledEditRev !== editRevRef.current || isCompiling}
+              stale={currentMaterialPreview
+                ? isMaterialCompiling
+                : currentSolarSailCss === null || compiledEditRev !== editRevRef.current || isCompiling}
             />
           </div>
 
@@ -1546,5 +1682,146 @@ function ColorControl({ label, value, onChange, disabled = false }: { label: str
       <input type="color" aria-label={`${label} color`} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
       <input type="text" aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
     </div>
+  );
+}
+
+function MaterialPreviewControls({
+  controls,
+  preview,
+  error,
+  isCompiling,
+  onControlsChange,
+  onPreview,
+}: {
+  controls: MaterialControls;
+  preview: MaterialPreview | null;
+  error: string | null;
+  isCompiling: boolean;
+  onControlsChange: (controls: MaterialControls) => void;
+  onPreview: () => void;
+}) {
+  const replacement = controls.material;
+  const completeReplacement: CompleteMaterialReplacement | null =
+    replacement && replacement.light !== undefined && replacement.dark !== undefined
+      ? replacement
+      : null;
+  const replacementActive = completeReplacement !== null;
+
+  const updateMode = (mode: "light" | "dark", next: Partial<MaterialModeControls>) => {
+    if (!completeReplacement) return;
+    const updatedMode = { ...completeReplacement[mode], ...next };
+    onControlsChange({
+      solidFallback: controls.solidFallback,
+      material: {
+        light: mode === "light" ? updatedMode : completeReplacement.light,
+        dark: mode === "dark" ? updatedMode : completeReplacement.dark,
+      },
+    });
+  };
+
+  const renderMode = (mode: "light" | "dark", label: string) => {
+    const modeControls = completeReplacement?.[mode] ?? DEFAULT_MATERIAL_MODE_CONTROLS;
+    const blurPx = Number.parseFloat(modeControls.blur) || 0;
+    return (
+      <fieldset key={mode} disabled={!replacementActive || isCompiling} style={{ border: "1px solid #433567", borderRadius: "0.5rem", padding: "0.75rem" }}>
+        <legend style={{ padding: "0 0.35rem", color: "#d5c8ef" }}>{label} mode</legend>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+          <label>
+            <span>Panel alpha: {modeControls.panelAlpha.toFixed(2)}</span>
+            <input
+              aria-label={`${label} panel alpha`}
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={modeControls.panelAlpha}
+              onChange={(event) => updateMode(mode, { panelAlpha: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>Border alpha: {modeControls.borderAlpha.toFixed(2)}</span>
+            <input
+              aria-label={`${label} border alpha`}
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={modeControls.borderAlpha}
+              onChange={(event) => updateMode(mode, { borderAlpha: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>Blur: {blurPx}px</span>
+            <input
+              aria-label={`${label} blur`}
+              type="range"
+              min="0"
+              max="64"
+              step="1"
+              value={blurPx}
+              onChange={(event) => updateMode(mode, { blur: `${Number(event.target.value)}px` })}
+            />
+          </label>
+          <label>
+            <span>Saturation: {modeControls.saturation.toFixed(2)}</span>
+            <input
+              aria-label={`${label} saturation`}
+              type="range"
+              min="0"
+              max="2"
+              step="0.05"
+              value={modeControls.saturation}
+              onChange={(event) => updateMode(mode, { saturation: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>Reduced transparency</span>
+            <select
+              aria-label={`${label} reduced transparency`}
+              value={modeControls.reducedTransparency}
+              onChange={(event) => updateMode(mode, { reducedTransparency: event.target.value as MaterialModeControls["reducedTransparency"] })}
+            >
+              <option value="preserve">Preserve transparency</option>
+              <option value="reduce">Reduce transparency</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+    );
+  };
+
+  return (
+    <section data-testid="material-preview-controls" style={{ marginTop: "1.5rem", paddingTop: "1rem", borderTop: "1px solid #3e3159" }}>
+      <h3 style={{ fontSize: "1.05rem", margin: "0 0 0.45rem" }}>Nebular Material Preview</h3>
+      <p style={{ margin: "0 0 0.8rem", fontSize: "0.8rem", color: "#bcb3ce" }}>
+        Preview-only replacement controls for this verified v2 document. The source remains read-only and Save Original is unchanged.
+      </p>
+      <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.85rem" }}>
+        <input
+          aria-label="Replace source material for preview"
+          type="checkbox"
+          checked={replacementActive}
+          disabled={isCompiling}
+          onChange={(event) => onControlsChange(event.target.checked ? createDefaultMaterialControls() : { solidFallback: controls.solidFallback })}
+        />
+        <span>Replace source material for preview</span>
+      </label>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        {renderMode("light", "Light")}
+        {renderMode("dark", "Dark")}
+      </div>
+      <button
+        type="button"
+        className="btn-primary"
+        style={{ marginTop: "0.85rem" }}
+        disabled={!replacementActive || isCompiling}
+        onClick={onPreview}
+      >
+        {isCompiling ? "Previewing Material…" : "Preview Material"}
+      </button>
+      <p role={error ? "alert" : "status"} style={{ margin: "0.65rem 0 0", fontSize: "0.78rem", color: error ? "#fca5a5" : "#a89eb9" }}>
+        {error ?? (preview ? `Material preview ${preview.verification.isTransformed ? "transformed" : "verified"}.` : "Activate a complete replacement before previewing.")}
+      </p>
+    </section>
   );
 }

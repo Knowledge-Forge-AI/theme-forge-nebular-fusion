@@ -45,7 +45,10 @@ fn build_synthetic_verifier_control(root: &Path) -> TestResult<(PathBuf, SolarSa
     fs::create_dir_all(payload_dir.join("dist/paired-v2"))?;
     fs::create_dir_all(payload_dir.join("dist/assets"))?;
 
-    let pkg_bytes = br#"{"name":"@knowledge-forge-ai/theme-forge-solar-sail","version":"0.3.0","type":"module"}"#;
+    let pkg_json = format!(
+        r#"{{"name":"@knowledge-forge-ai/theme-forge-solar-sail","version":"{ADMITTED_SOLAR_SAIL_ARCHIVE_VERSION}","type":"module"}}"#
+    );
+    let pkg_bytes = pkg_json.as_bytes();
     fs::write(payload_dir.join("package.json"), pkg_bytes)?;
     for doc in ["LICENSE", "NOTICE", "COMMERCIAL-LICENSE.md", "README.md"] {
         fs::write(payload_dir.join(doc), format!("{doc} content\n"))?;

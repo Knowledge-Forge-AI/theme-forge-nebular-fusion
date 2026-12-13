@@ -16,7 +16,8 @@ use crate::app_theme::paired_v2::{
 };
 use crate::app_theme::types::{
     AdapterBindDocumentResponse, AdapterSubprocessRequest, AdapterSubprocessResponse,
-    AppThemeCompileResponse, AppThemeExportResponse, AppThemePairedCompileResponse,
+    AppThemeCompileResponse, AppThemeExportResponse, AppThemeMaterialPreviewDto,
+    AppThemePairedCompileResponse, AppThemePairedMaterialCompileResponse, MaterialControlsDto,
     OwnerBindingInputOrigin, OwnerBindingRecord, PairedProfileDto, ProfileDocumentSchemaVersion,
     ProfileVerificationStatus, ThemeSpecificationDto, sanitize_error_code, sanitize_untrusted_text,
 };
@@ -53,6 +54,80 @@ fn is_lower_hex_sha256(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_material_preview_valid(preview: &AppThemeMaterialPreviewDto) -> bool {
+    let verification = &preview.verification;
+    let digests = &preview.digests;
+    let digest_fields = [
+        digests.base_input_digest.as_str(),
+        digests.base_output_digest.as_str(),
+        digests.base_report_digest.as_str(),
+        verification.source_profile_sha256.as_str(),
+        verification.canonical_profile_sha256.as_str(),
+        verification.canonical_digest.as_str(),
+        verification.original_source_profile_sha256.as_str(),
+    ];
+    if preview.schema_version != "tfss.studio-material-preview-v1"
+        || digest_fields
+            .iter()
+            .any(|value| !is_lower_hex_sha256(value))
+        || !matches!(
+            verification.verification_status,
+            ProfileVerificationStatus::Verified | ProfileVerificationStatus::Transformed
+        )
+        || verification.is_transformed
+            != (verification.verification_status == ProfileVerificationStatus::Transformed)
+    {
+        return false;
+    }
+    if verification.is_transformed {
+        if verification
+            .parent_source_profile_sha256
+            .as_deref()
+            .is_none_or(|value| {
+                !is_lower_hex_sha256(value) || value != verification.original_source_profile_sha256
+            })
+        {
+            return false;
+        }
+    } else if verification.parent_source_profile_sha256.is_some() {
+        return false;
+    }
+
+    let material_digests = [
+        digests.material_input_digest.as_deref(),
+        digests.material_sidecar_output_digest.as_deref(),
+        digests.material_descriptor_digest.as_deref(),
+        digests.material_css_output_digest.as_deref(),
+    ];
+    let has_material = preview.material_css.is_some();
+    if has_material {
+        if preview.material_schema_version.as_deref() != Some("tfss.material-v1")
+            || material_digests
+                .iter()
+                .any(|value| value.is_none_or(|digest| !is_lower_hex_sha256(digest)))
+            || material_digests.iter().any(|value| value.is_none())
+            || !preview.diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "MATERIAL_SIDECAR_COMPILED" && diagnostic.severity == "info"
+            })
+        {
+            return false;
+        }
+    } else if preview.material_schema_version.is_some()
+        || material_digests.iter().any(Option::is_some)
+        || !preview.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "MATERIAL_SIDECAR_OMITTED" && diagnostic.severity == "info"
+        })
+    {
+        return false;
+    }
+    preview.diagnostics.iter().all(|diagnostic| {
+        matches!(
+            diagnostic.code.as_str(),
+            "MATERIAL_SIDECAR_COMPILED" | "MATERIAL_SIDECAR_OMITTED"
+        ) && diagnostic.severity == "info"
+    })
 }
 
 pub use super::payload_authentication::authenticate_payload_closure;
@@ -165,6 +240,25 @@ pub struct AppThemeRunner {
     document_controller: Arc<DocumentExecutionController>,
     paired_v2_controller: Arc<PairedV2ExecutionController>,
     authenticate_payload: bool,
+}
+
+fn material_subprocess_request(
+    raw_bytes: &[u8],
+    controls: MaterialControlsDto,
+    ui_revision: u64,
+) -> AdapterSubprocessRequest {
+    AdapterSubprocessRequest {
+        action: "paired_material_compile".to_owned(),
+        specification: None,
+        profile: None,
+        raw_bytes_base64: None,
+        source_bytes_base64: Some(base64::engine::general_purpose::STANDARD.encode(raw_bytes)),
+        destination: None,
+        language: None,
+        ui_revision: Some(ui_revision),
+        controls: Some(controls),
+        paired_v2_request: None,
+    }
 }
 
 fn terminate_child(child: &mut Child) -> bool {
@@ -740,7 +834,13 @@ impl AppThemeRunner {
             {
                 return Err(protocol_invalid());
             }
-        } else if (response.status != "success" && response.status != "error")
+        } else if ((request.action != "paired_material_compile"
+            && response.status != "success"
+            && response.status != "error")
+            || (request.action == "paired_material_compile"
+                && response.status != "success"
+                && response.status != "ok"
+                && response.status != "error"))
             || (!exit_status.success() && response.status != "error")
         {
             return Err(protocol_invalid());
@@ -767,6 +867,8 @@ impl AppThemeRunner {
             specification: None,
             profile: None,
             raw_bytes_base64: Some(base64::engine::general_purpose::STANDARD.encode(raw_bytes)),
+            source_bytes_base64: None,
+            controls: None,
             destination: None,
             language: None,
             ui_revision,
@@ -791,6 +893,8 @@ impl AppThemeRunner {
             specification: Some(clean_spec),
             profile: None,
             raw_bytes_base64: None,
+            source_bytes_base64: None,
+            controls: None,
             destination: None,
             language: None,
             ui_revision: Some(rev),
@@ -819,6 +923,8 @@ impl AppThemeRunner {
             specification: None,
             profile: Some(profile),
             raw_bytes_base64: None,
+            source_bytes_base64: None,
+            controls: None,
             destination: None,
             language: None,
             ui_revision: Some(rev),
@@ -886,6 +992,8 @@ impl AppThemeRunner {
             specification: None,
             profile: None,
             raw_bytes_base64: Some(base64::engine::general_purpose::STANDARD.encode(raw_bytes)),
+            source_bytes_base64: None,
+            controls: None,
             destination: None,
             language: None,
             ui_revision: None,
@@ -918,6 +1026,8 @@ impl AppThemeRunner {
             specification: None,
             profile: None,
             raw_bytes_base64: None,
+            source_bytes_base64: None,
+            controls: None,
             destination: None,
             language: None,
             ui_revision: Some(ui_revision),
@@ -948,6 +1058,53 @@ impl AppThemeRunner {
         Ok(nested)
     }
 
+    pub fn paired_material_compile(
+        &self,
+        raw_bytes: &[u8],
+        controls: MaterialControlsDto,
+        ui_revision: Option<u64>,
+    ) -> StudioResult<AppThemePairedMaterialCompileResponse> {
+        if raw_bytes.len() > MAX_PROFILE_DOCUMENT_BYTES || !controls.is_valid() {
+            return Err(protocol_invalid());
+        }
+        let rev = ui_revision.unwrap_or(0);
+        let req = material_subprocess_request(raw_bytes, controls, rev);
+        let res = self.execute_document_process(&req)?;
+        let status = match res.status.as_str() {
+            "ok" => "success".to_owned(),
+            other => other.to_owned(),
+        };
+        if status == "success" {
+            let preview = res.preview.ok_or_else(protocol_invalid)?;
+            if !res.valid || !is_material_preview_valid(&preview) || res.error.is_some() {
+                return Err(protocol_invalid());
+            }
+            return Ok(AppThemePairedMaterialCompileResponse {
+                status,
+                valid: true,
+                ui_revision: res.ui_revision.unwrap_or(rev),
+                details: vec![],
+                schema_version: "tfss.studio-material-compile-v1".to_owned(),
+                preview: Some(preview),
+                error_code: None,
+                error: None,
+            });
+        }
+        if status != "error" || res.valid || res.preview.is_some() {
+            return Err(protocol_invalid());
+        }
+        Ok(AppThemePairedMaterialCompileResponse {
+            status,
+            valid: false,
+            ui_revision: res.ui_revision.unwrap_or(rev),
+            details: res.details,
+            schema_version: "tfss.studio-material-compile-v1".to_owned(),
+            preview: None,
+            error_code: res.error_code,
+            error: res.error,
+        })
+    }
+
     pub fn export_package(
         &self,
         specification: ThemeSpecificationDto,
@@ -959,6 +1116,8 @@ impl AppThemeRunner {
             specification: Some(specification),
             profile: None,
             raw_bytes_base64: None,
+            source_bytes_base64: None,
+            controls: None,
             destination: Some(destination),
             language,
             ui_revision: None,
@@ -1274,3 +1433,116 @@ mod document_queue_tests;
 #[cfg(test)]
 #[path = "paired_v2_controller_tests.rs"]
 mod paired_v2_controller_tests;
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+    use crate::app_theme::types::{
+        MaterialDiagnosticDto, MaterialDigestSummaryDto, MaterialVerificationSummaryDto,
+    };
+
+    fn preview() -> AppThemeMaterialPreviewDto {
+        let source = "a".repeat(64);
+        AppThemeMaterialPreviewDto {
+            schema_version: "tfss.studio-material-preview-v1".to_owned(),
+            base_css: ":root {}".to_owned(),
+            material_css: None,
+            material_schema_version: None,
+            digests: MaterialDigestSummaryDto {
+                base_input_digest: "b".repeat(64),
+                base_output_digest: "c".repeat(64),
+                base_report_digest: "d".repeat(64),
+                material_input_digest: None,
+                material_sidecar_output_digest: None,
+                material_descriptor_digest: None,
+                material_css_output_digest: None,
+            },
+            verification: MaterialVerificationSummaryDto {
+                verification_status: ProfileVerificationStatus::Verified,
+                is_transformed: false,
+                source_profile_sha256: source.clone(),
+                canonical_profile_sha256: "e".repeat(64),
+                canonical_digest: "f".repeat(64),
+                original_source_profile_sha256: source,
+                parent_source_profile_sha256: None,
+            },
+            diagnostics: vec![MaterialDiagnosticDto {
+                code: "MATERIAL_SIDECAR_OMITTED".to_owned(),
+                severity: "info".to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn material_preview_protocol_is_closed_and_identity_bounded() {
+        let mut valid = preview();
+        assert!(is_material_preview_valid(&valid));
+        valid.schema_version = "other".to_owned();
+        assert!(!is_material_preview_valid(&valid));
+
+        let mut forged = preview();
+        forged.diagnostics[0].code = "CALLER_ASSERTION".to_owned();
+        assert!(!is_material_preview_valid(&forged));
+    }
+
+    #[test]
+    fn material_request_uses_source_envelope_and_preserves_document_envelope()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw_bytes = b"raw source bytes";
+        let encoded = base64::engine::general_purpose::STANDARD.encode(raw_bytes);
+        let controls = MaterialControlsDto {
+            material: None,
+            solid_fallback: Some("source-tint".to_owned()),
+        };
+        let material = material_subprocess_request(raw_bytes, controls, 7);
+        let material_json = serde_json::to_value(&material)?;
+
+        assert_eq!(
+            material_json,
+            serde_json::json!({
+                "action": "paired_material_compile",
+                "sourceBytesBase64": encoded,
+                "uiRevision": 7,
+                "controls": {"solidFallback": "source-tint"},
+            })
+        );
+
+        let bind = AdapterSubprocessRequest {
+            action: "bind_document".to_owned(),
+            specification: None,
+            profile: None,
+            raw_bytes_base64: Some(encoded.clone()),
+            source_bytes_base64: None,
+            destination: None,
+            language: None,
+            ui_revision: None,
+            controls: None,
+            paired_v2_request: None,
+        };
+        let bind_json = serde_json::to_value(&bind)?;
+        assert_eq!(
+            bind_json,
+            serde_json::json!({
+                "action": "bind_document",
+                "rawBytesBase64": encoded,
+            })
+        );
+
+        let compile = AdapterSubprocessRequest {
+            action: "compile".to_owned(),
+            specification: None,
+            profile: None,
+            raw_bytes_base64: None,
+            source_bytes_base64: None,
+            destination: None,
+            language: None,
+            ui_revision: Some(8),
+            controls: None,
+            paired_v2_request: None,
+        };
+        let compile_json = serde_json::to_value(&compile)?;
+        assert!(compile_json.get("rawBytesBase64").is_none());
+        assert!(compile_json.get("sourceBytesBase64").is_none());
+        Ok(())
+    }
+}

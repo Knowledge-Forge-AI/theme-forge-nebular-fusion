@@ -14,10 +14,10 @@ fn has_exact_keys(obj: &serde_json::Map<String, serde_json::Value>, expected: &[
 }
 
 const ADMITTED_SOLAR_SAIL_NAME: &str = "@knowledge-forge-ai/theme-forge-solar-sail";
-const ADMITTED_SOLAR_SAIL_VERSION: &str = "0.3.0";
-const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE: u64 = 110_836;
+const ADMITTED_SOLAR_SAIL_VERSION: &str = "0.4.0";
+const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE: u64 = 178_089;
 const ADMITTED_SOLAR_SAIL_ARCHIVE_SHA256: &str =
-    "65070c3478a1d55476c1b09fbe1dcadfdf7c3d3aa54a154bc9ac9e299411f415";
+    "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
 
 fn validate_solar_sail_provenance(
     prov: &serde_json::Map<String, serde_json::Value>,

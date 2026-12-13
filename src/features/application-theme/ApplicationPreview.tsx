@@ -9,6 +9,8 @@ import {
 
 export interface ApplicationPreviewProps {
   css?: string;
+  /** Optional material CSS layered after the base theme CSS. */
+  materialCss?: string | null;
   revision: number;
   mode: "light" | "dark";
   onModeChange?: (mode: "light" | "dark") => void;
@@ -27,6 +29,7 @@ function computeCssHash(css: string): string {
 
 export function ApplicationPreview({
   css,
+  materialCss = null,
   revision,
   mode,
   onModeChange,
@@ -44,7 +47,9 @@ export function ApplicationPreview({
   const [appliedPrimary, setAppliedPrimary] = useState<string>("");
   const [applicationState, setApplicationState] = useState<"pending" | "applied" | "failed">("pending");
 
-  const contextId = `generation:${frameIdentity.generation}:frame:${frameIdentity.frameId}:revision:${revision}:mode:${mode}:css:${computeCssHash(css || "")}`;
+  const renderedCss = [css || "", materialCss || ""].filter(Boolean).join("\n");
+  const materialEnabled = Boolean(materialCss);
+  const contextId = `generation:${frameIdentity.generation}:frame:${frameIdentity.frameId}:revision:${revision}:mode:${mode}:${materialEnabled ? "material" : "base"}:css:${computeCssHash(renderedCss)}`;
 
   const notifyPending = (identity: PreviewFrameIdentity, identityContextId: string, applicationId?: string) => {
     previewStateCallback.current?.(previewState("pending", revision, mode, identity.frameId, {
@@ -66,7 +71,8 @@ export function ApplicationPreview({
       frame.contentWindow.postMessage(
         {
           type: "tfss:apply-theme",
-          css: css || "",
+          css: renderedCss,
+          materialPreview: materialEnabled,
           mode,
           revision,
           contextId,
@@ -80,7 +86,7 @@ export function ApplicationPreview({
     }
 
     return () => undefined;
-  }, [css, contextId, frameIdentity, frameLoaded, mode, revision]);
+  }, [renderedCss, materialEnabled, contextId, frameIdentity, frameLoaded, mode, revision]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
