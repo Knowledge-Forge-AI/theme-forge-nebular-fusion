@@ -33,6 +33,9 @@ pub const COMPILER_VERSION: &str = "0.3.0";
 
 pub(crate) const SOLAR_SAIL_ADAPTER_BYTES: &[u8] =
     include_bytes!("../../solar-sail-adapter/solar-sail-adapter.mjs");
+/// The adapter statically imports this sibling, so it is pinned the same way.
+pub(crate) const MATERIAL_COMPILE_BYTES: &[u8] =
+    include_bytes!("../../solar-sail-adapter/material-compile.mjs");
 
 #[inline]
 fn sidecar_unavail() -> StudioCommandError {
@@ -139,17 +142,25 @@ pub(crate) fn authenticate_solar_sail_adapter(path: &Path) -> StudioResult<()> {
             return Err(sidecar_unavail());
         }
     }
+    authenticate_pinned_file(path, SOLAR_SAIL_ADAPTER_BYTES)?;
+    let material_compile = path
+        .parent()
+        .ok_or_else(sidecar_unavail)?
+        .join("material-compile.mjs");
+    authenticate_pinned_file(&material_compile, MATERIAL_COMPILE_BYTES)?;
+    authenticate_payload_closure(path)?;
+    Ok(())
+}
+
+fn authenticate_pinned_file(path: &Path, expected: &[u8]) -> StudioResult<()> {
     let meta = std::fs::symlink_metadata(path).map_err(|_| sidecar_unavail())?;
-    if meta.file_type().is_symlink() || meta.len() != SOLAR_SAIL_ADAPTER_BYTES.len() as u64 {
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() != expected.len() as u64 {
         return Err(sidecar_unavail());
     }
     let content = std::fs::read(path).map_err(|_| sidecar_unavail())?;
-    let expected_digest = format!("{:x}", Sha256::digest(SOLAR_SAIL_ADAPTER_BYTES));
-    let actual_digest = format!("{:x}", Sha256::digest(&content));
-    if expected_digest != actual_digest {
+    if Sha256::digest(&content) != Sha256::digest(expected) {
         return Err(sidecar_unavail());
     }
-    authenticate_payload_closure(path)?;
     Ok(())
 }
 

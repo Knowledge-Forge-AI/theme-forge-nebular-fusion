@@ -343,6 +343,10 @@ fn authenticate_v2_members(adapter_dir: &Path) -> StudioResult<()> {
         .map(|(path, _)| path.to_owned())
         .collect();
     expected_names.insert("solar-sail-adapter.mjs".to_owned());
+    // The v1 adapter statically imports its material compiler, so the file
+    // ships beside it. Like the v1 adapter, its bytes are pinned at build
+    // time by tools/paired-v2-adapter-prepare.mjs, not by the v2 binding.
+    expected_names.insert("material-compile.mjs".to_owned());
     expected_names.insert("paired-v2-binding.json".to_owned());
     if actual != expected_names {
         return Err(unavailable());
