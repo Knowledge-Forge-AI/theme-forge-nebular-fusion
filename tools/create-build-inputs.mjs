@@ -1,6 +1,6 @@
 // Materialize authority from explicit producer observations, never Git or PATH.
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -154,7 +154,9 @@ export async function createBuildInputs(spec, { reader = defaultSnapshotReader }
     // A source that carries the dense Scene closure builds the dense worker
     // (docs/specs/dense-scene-production-build.md). The closure is part of the
     // verified source tree; its per-build input names this source and target.
-    const parent = await mkdtemp(join(spec.framedSceneWork ?? tmpdir(), "nebular-dense-scene-"));
+    // The framed preparer refuses symlinked ancestors; the default system
+    // temporary directory is under one on macOS (/var -> /private/var).
+    const parent = await mkdtemp(join(spec.framedSceneWork ?? await realpath(tmpdir()), "nebular-dense-scene-"));
     inputs.framedScene = await prepareDenseSceneInput({
       studioRoot: spec.sourceRoot, sourceIdentity: source.identity, target: spec.target, work: join(parent, "input"),
     });

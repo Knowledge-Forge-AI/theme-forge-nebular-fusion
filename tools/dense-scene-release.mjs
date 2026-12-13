@@ -5,7 +5,7 @@
 // the Rust host compiles in (build.rs) and that preparation must reproduce
 // (docs/specs/dense-scene-production-build.md, "The release route").
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,9 @@ export function releaseBindingPath(target, studioRoot = STUDIO_ROOT) {
 /** Runs `use` with a fresh per-target framed input unpacked from the committed closure. */
 async function withReleaseInput(studioRoot, target, use) {
   const sourceIdentity = await releaseSceneIdentity(studioRoot);
-  const parent = await mkdtemp(join(tmpdir(), "nebular-dense-release-"));
+  // The framed preparer refuses symlinked ancestors, and the system temporary
+  // directory is under one on macOS (/var -> /private/var), so use its real path.
+  const parent = await mkdtemp(join(await realpath(tmpdir()), "nebular-dense-release-"));
   try {
     const prepared = await prepareDenseSceneInput({ studioRoot, sourceIdentity, target, work: join(parent, "work") });
     const input = { ...prepared, manifest: await readFile(prepared.manifest) };
