@@ -1,9 +1,7 @@
 # Production dense Scene build
 
 Status: draft, December 11, 2026. Both decisions are made. Requirements 1, 2,
-3 and 5 are implemented, and 4 is implemented in the tools for source and
-release builds (see Implementation). The release-candidate workflow edit and
-requirement 6 remain.
+3, 4 and 5 are implemented (see Implementation). Requirement 6 remains.
 
 ## Context
 
@@ -173,6 +171,9 @@ payload by the committed closure instead:
 - **Host:** in archive builds, `build.rs` compiles in the binding for the
   build target when one exists (`cfg(nebular_release_scene)`); otherwise the
   stock binding applies, as before.
+- **Workflows:** `native-rc.yml`, `ci.yml` and `native-pypi-runtime.yml`
+  prepare the payload with `node tools/dense-scene-release.mjs prepare`
+  before the resource-closure check; `build-app.mjs` then re-authenticates it.
 - **Preparation:** `prepareAppResources` (and so `build-app.mjs`) prepares
   the dense payload from the closure when the tree carries it and no stock
   archive is named explicitly. An existing payload must already match the
@@ -188,17 +189,6 @@ payload by the committed closure instead:
 
 ### Not done yet
 
-- **The release-candidate workflows.** The release route below is in the
-  tools; the workflows still prepare the stock worker. In `native-rc.yml`
-  (all three jobs), `ci.yml` (both payload steps) and
-  `native-pypi-runtime.yml`, the `authenticated-inputs/scene-tarball` block
-  is replaced by
-  `node tools/dense-scene-release.mjs prepare --node "$RUNNER_TEMP/node-authenticated"`,
-  adding `--target "$NEBULAR_RC_TRIPLE"` where the job sets one. It has to run
-  before `verify-tauri-resource-closure.mjs --build-ready`, which needs
-  `scene-payload` on disk. This is workflow work, and it must reach `main`
-  in the same promotion as the release route: `build-app.mjs` now refuses
-  the stock payload the current workflows prepare.
 - **Requirement 6:** building every release target.
 - **CI doesn't run the tool test scripts.** `tools/build-inputs-tests.mjs`,
   `tools/source-resource-tests.mjs` and `tools/resource-preparation-tests.mjs`

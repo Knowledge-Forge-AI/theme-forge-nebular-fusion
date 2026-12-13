@@ -217,13 +217,7 @@ jobs:
           node tools/sidecar-prepare.mjs --node "$RUNNER_TEMP/node-authenticated" --root-tarball "$ROOT_TGZ"
           cmp "$RUNNER_TEMP/manifest-first.json" src-tauri/sidecar-payload/manifest.json
           node tools/loom-prepare.mjs
-          if [ -d authenticated-inputs/scene-tarball ]; then
-            SCENE_TGZ=$(find authenticated-inputs/scene-tarball -name '*.tgz' -type f -print -quit)
-            if [ -n "$SCENE_TGZ" ]; then
-              node tools/scene-prepare.mjs prepare "$SCENE_TGZ" "$RUNNER_TEMP/node-authenticated"
-              node tools/scene-prepare.mjs verify src-tauri/scene-payload "$RUNNER_TEMP/node-authenticated"
-            fi
-          fi
+          node tools/dense-scene-release.mjs prepare --node "$RUNNER_TEMP/node-authenticated"
           node tools/sidecar-verify.mjs
           tar -czf .test-reports/nebular/sidecar-payload.tar.gz -C src-tauri sidecar-payload
       - name: Execute sidecar protocol transcripts
@@ -412,13 +406,7 @@ jobs:
           node tools/sidecar-prepare.mjs --node "$RUNNER_TEMP/node-authenticated" --root-tarball "$ROOT_TGZ"
           cmp "$RUNNER_TEMP/manifest-first.json" src-tauri/sidecar-payload/manifest.json
           node tools/loom-prepare.mjs
-          if [ -d authenticated-inputs/scene-tarball ]; then
-            SCENE_TGZ=$(find authenticated-inputs/scene-tarball -name '*.tgz' -type f -print -quit)
-            if [ -n "$SCENE_TGZ" ]; then
-              node tools/scene-prepare.mjs prepare "$SCENE_TGZ" "$RUNNER_TEMP/node-authenticated"
-              node tools/scene-prepare.mjs verify src-tauri/scene-payload "$RUNNER_TEMP/node-authenticated"
-            fi
-          fi
+          node tools/dense-scene-release.mjs prepare --node "$RUNNER_TEMP/node-authenticated"
           node tools/sidecar-verify.mjs
           tar -czf .test-reports/nebular/sidecar-payload.tar.gz -C src-tauri sidecar-payload
       # The macOS job ships the frontend rebuilt by Tauri's beforeBuildCommand after the Loom preview is
