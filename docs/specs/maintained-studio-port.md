@@ -242,6 +242,30 @@ another public repository first.
 
 Steps 5 and 6 are independent of each other, so either can go first.
 
+## Roadmap loose ends
+
+The illustration roadmap left four items open on the maintained tree and
+its engineering builds. Checked against public `main` on December 13:
+
+- **Failed-selection reservation (fixed here).** On the macOS 13.3 guest,
+  the first Hikari selection after a failure hit a stale scene, and the
+  error was left unclassified. A failed Open or New scene, or a picked path
+  the picker could not resolve, left its replacement reservation active, so
+  the next Open, Import or New was refused as stale. Import already released
+  it on public `staging`; Open, New and both picker paths now do too,
+  releasing only the failing request's own reservation. This is the most
+  likely cause of the guest error, but the guest run was not repeated.
+- **Rust formatting.** It failed only on the maintained checkout and its
+  projection. Public CI runs `cargo fmt --all -- --check`, and it passes.
+- **Advisory audit.** Public CI runs the npm audit TODO gate for both
+  package trees, Cargo audit, Syft SBOMs and a Grype scan. All passed on
+  `main` at promotion #46.
+- **Nested-signature disagreement.** The dispatcher's check disagreed with
+  local strict verification of one retained engineering archive; local
+  verification of the same bytes passed. Public release candidates run
+  `codesign --verify --deep --strict` in CI, and it passes. The dispatcher's
+  check itself belongs to agent-central and stays open there.
+
 ## What would make this plan wrong
 
 - **A feature depends on another feature not listed here.** Each port has to
