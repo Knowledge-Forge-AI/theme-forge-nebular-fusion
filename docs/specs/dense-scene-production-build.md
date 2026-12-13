@@ -1,8 +1,9 @@
 # Production dense Scene build
 
 Status: draft, December 11, 2026. Both decisions are made. Requirements 1, 2,
-3 and 5 are implemented, and 4 is implemented for source builds (see
-Implementation). The release-candidate route and requirement 6 remain.
+3 and 5 are implemented, and 4 is implemented in the tools for source and
+release builds (see Implementation). The release-candidate workflow edit and
+requirement 6 remain.
 
 ## Context
 
@@ -154,26 +155,50 @@ Done on `claude/dense-scene-production`:
   `framedSceneWork` in the build observations chooses where the input is
   unpacked; the default is the system temporary directory.
 
+### The release route (decided December 13)
+
+Release candidates build from authenticated archives, not a sealed source
+candidate, so the maintainer chose to keep that route and identify its Scene
+payload by the committed closure instead:
+
+- **Identity:** the release Scene identity is the SHA-256 of
+  `tools/dense-scene/closure.json`, which binds every closure byte. It takes
+  the place of the source candidate in the payload's provenance record.
+- **Committed bindings:** `protocol/scene-workbench-v1/dense-release/<target>.json`,
+  one per release target, are derived from the closure alone
+  (`node tools/dense-scene-release.mjs write`). The payload's provenance
+  names the per-target input manifest, so the three differ in that record
+  and in their Node pin. `check`, and a test, fail if a binding isn't
+  exactly what the closure derives.
+- **Host:** in archive builds, `build.rs` compiles in the binding for the
+  build target when one exists (`cfg(nebular_release_scene)`); otherwise the
+  stock binding applies, as before.
+- **Preparation:** `prepareAppResources` (and so `build-app.mjs`) prepares
+  the dense payload from the closure when the tree carries it and no stock
+  archive is named explicitly. An existing payload must already match the
+  binding; preparation never replaces it.
+- **Bundle check:** `verify-nebular-bundle.mjs` verifies the archive route
+  against the release binding, after checking the binding against the
+  closure and the runtime against its Node pin.
+- **Retired after the first dense release:** `tools/rc-payloads.mjs`,
+  `protocol/scene-workbench-v1/payload-binding.json`,
+  `authenticated-inputs/scene-tarball/` and the `scene` record in
+  `authenticated-inputs/stellar-binding.json`, which the resource-closure
+  check still reads.
+
 ### Not done yet
 
-- **The release-candidate route.** `native-rc.yml` (and the matching steps
-  in `ci.yml` and `native-pypi-runtime.yml`) prepare the stock worker
-  directly with `tools/scene-prepare.mjs prepare` on
-  `authenticated-inputs/scene-tarball/scene-input.tgz`. It doesn't build
-  through build inputs, so it has no source candidate identity, and the
-  framed binding is tied to one. It needs a decision:
-  - **(Recommended) Build release candidates through build inputs:** run
-    `create-build-inputs.mjs` and `source-prepare-resources.mjs` in the
-    workflow, as source builds do. One route, and release candidates get
-    the dense worker by default.
-  - **Give the release route its own source seal:** seal the checkout as a
-    source candidate in the workflow and add a CLI that prepares the framed
-    payload from it. Two routes stay in use.
-
-  Either way it's workflow work, together with the Burst 0.8.0 rebind:
-  `tools/rc-payloads.mjs`, `protocol/scene-workbench-v1/payload-binding.json`
-  and `authenticated-inputs/scene-tarball/` describe the stock worker and
-  retire with it.
+- **The release-candidate workflows.** The release route below is in the
+  tools; the workflows still prepare the stock worker. In `native-rc.yml`
+  (all three jobs), `ci.yml` (both payload steps) and
+  `native-pypi-runtime.yml`, the `authenticated-inputs/scene-tarball` block
+  is replaced by
+  `node tools/dense-scene-release.mjs prepare --node "$RUNNER_TEMP/node-authenticated"`,
+  adding `--target "$NEBULAR_RC_TRIPLE"` where the job sets one. It has to run
+  before `verify-tauri-resource-closure.mjs --build-ready`, which needs
+  `scene-payload` on disk. This is workflow work, and it must reach `main`
+  in the same promotion as the release route: `build-app.mjs` now refuses
+  the stock payload the current workflows prepare.
 - **Requirement 6:** building every release target.
 - **CI doesn't run the tool test scripts.** `tools/build-inputs-tests.mjs`,
   `tools/source-resource-tests.mjs` and `tools/resource-preparation-tests.mjs`

@@ -12,6 +12,8 @@ import { prepareLoom } from "./loom-prepare.mjs";
 import { prepareSolarSail, validateSolarSailBuildPin } from "./solar-sail-prepare.mjs";
 import { verifyPairedV2AdapterDirectory } from "./paired-v2-adapter-prepare.mjs";
 import { prepareScenePayload, sceneBinding, validateStructuredSceneBinding } from "./scene-prepare.mjs";
+import { DENSE_SCENE_DIR } from "./dense-scene-build.mjs";
+import { prepareReleaseScenePayload } from "./dense-scene-release.mjs";
 import { generateReleaseNotices } from "./release-notices.mjs";
 import { loadBuildInputs, validateBuildInputs } from "./build-inputs.mjs";
 import { FRAMED_SCENE_BINDING, prepareFramedScenePayload, verifyFramedScenePayload } from "./framed-scene-prepare.mjs";
@@ -336,6 +338,16 @@ export const PREPARATION_STEPS = /** @type {readonly PreparationStep[]} */ (Obje
   "scene",
   "release-notices",
 ]));
+
+/**
+ * Whether the caller named a stock Scene archive (option or environment).
+ * @param {PrepareAppResourcesOptions} options
+ */
+function hasExplicitSceneArchive(options = {}) {
+  return Boolean(options.sceneArchive ?? options.sceneTarball ?? options["scene-archive"] ?? options["scene-tarball"]
+    ?? process.env.TFSB_STUDIO_SCENE_ARCHIVE ?? process.env.TFSB_STUDIO_SCENE_TARBALL
+    ?? process.env.SCENE_ARCHIVE ?? process.env.SCENE_TGZ);
+}
 
 /**
  * Resolves the required Scene archive input.
@@ -878,7 +890,24 @@ export async function prepareAppResources(options = {}) {
   }
 
   // 4. Scene Step (MANDATORY)
-  if (shouldRun("scene")) {
+  const denseRelease = shouldRun("scene") && !hasExplicitSceneArchive(options)
+    && existsSync(join(studioRoot, DENSE_SCENE_DIR, "closure.json"));
+  if (denseRelease) {
+    // Release builds ship the dense worker from the committed closure
+    // (docs/specs/dense-scene-production-build.md); the stock archive route
+    // remains only for an explicitly supplied archive.
+    console.log("Preparing dense Scene payload...");
+    const nodeBinary = resolveNodeBinary(options, studioRoot);
+    if (!nodeBinary) {
+      throw new Error("[PREPARE_APP_RESOURCES_FAIL] Missing required Node runtime input: specify via --node or TFSB_STUDIO_NODE_BINARY");
+    }
+    receipts.scene = await prepareReleaseScenePayload({
+      target: options.target ?? targetForHost().triple,
+      node: nodeBinary,
+      ...(options.scenePayload ? { destination: resolve(options.scenePayload) } : {}),
+      studioRoot,
+    });
+  } else if (shouldRun("scene")) {
     console.log("Preparing Scene payload...");
     const sceneArchive = resolveSceneArchive(options, repositoryRoot);
     const nodeBinary = resolveNodeBinary(options, studioRoot);

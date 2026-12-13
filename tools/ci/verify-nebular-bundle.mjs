@@ -9,6 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { DEFAULT_TARGET, OPTIONAL_SCENE_RESOURCE, SOLAR_SAIL_RESOURCE } from "./verify-tauri-resource-closure.mjs";
 import { verifyPairedV2AdapterDirectory } from "../paired-v2-adapter-prepare.mjs";
+import { deriveReleaseSceneBinding, releaseBindingPath } from "../dense-scene-release.mjs";
+import { verifyFramedScenePayload } from "../framed-scene-prepare.mjs";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const STUDIO_ROOT = existsSync(join(REPO_ROOT, "apps/studio/src-tauri/tauri.conf.json")) ? join(REPO_ROOT, "apps/studio") : REPO_ROOT;
 
@@ -320,6 +322,50 @@ async function loadSceneBinding({ route, sourceCandidate, pinPath: suppliedPinPa
 }
 
 /**
+ * The archive route ships the dense worker when the target has a committed
+ * release binding (tools/dense-scene-release.mjs). The binding must be the one
+ * the committed closure derives, and both trees and the runtime must match it.
+ *
+ * @param {{preparedPath: string, packedPath: string, nodePath: string}} options
+ * @returns {Promise<SceneVerification>}
+ */
+async function verifyReleaseScenePayloads({ preparedPath, packedPath, nodePath }) {
+  const pinPath = releaseBindingPath(DEFAULT_TARGET);
+  const pinBytes = await readFile(pinPath);
+  const binding = JSON.parse(pinBytes.toString("utf8"));
+  const derived = await deriveReleaseSceneBinding(DEFAULT_TARGET);
+  if (JSON.stringify(binding) !== JSON.stringify(derived)) {
+    throw new Error("[SCENE_PIN_FAIL] Release Scene binding differs from the one the committed closure derives");
+  }
+  const node = await readFile(resolve(nodePath));
+  if (node.length !== binding.node.bytes || sha256Hex(node) !== binding.node.sha256) {
+    throw new Error("[SCENE_PIN_FAIL] Release Scene runtime differs from the bound Node");
+  }
+  const prepared = resolve(preparedPath);
+  const packed = resolve(packedPath);
+  const [preparedInventory, packedInventory] = await Promise.all([
+    inventory(prepared, prepared),
+    inventory(packed, packed),
+  ]);
+  if (JSON.stringify(preparedInventory) !== JSON.stringify(packedInventory)) {
+    throw new Error("Packed Scene payload differs from the prepared Scene payload.");
+  }
+  let receipt;
+  try {
+    await verifyFramedScenePayload(prepared, binding, binding.sourceIdentity);
+    receipt = await verifyFramedScenePayload(packed, binding, binding.sourceIdentity);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`[SCENE_BINDING_FAIL] release payload failed maintained verification: ${detail}`);
+  }
+  return {
+    binding, route: "published-archive", sourceCandidate: null, pinSha256: sha256Hex(pinBytes), pinPath,
+    inventory: packedInventory,
+    receipt: /** @type {JsonRecord} */ (receipt),
+  };
+}
+
+/**
  * Verifies both prepared and packed Scene payloads against the selected
  * authority. Both trees go through the maintained producer verifier so an
  * identical tamper cannot pass merely because the trees still match.
@@ -328,6 +374,9 @@ async function loadSceneBinding({ route, sourceCandidate, pinPath: suppliedPinPa
  * @returns {Promise<SceneVerification>}
  */
 export async function verifyScenePayloads({ preparedPath, packedPath, nodePath, route, sourceCandidate, pinPath }) {
+  if (route === "published-archive" && pinPath === undefined && existsSync(releaseBindingPath(DEFAULT_TARGET))) {
+    return verifyReleaseScenePayloads({ preparedPath, packedPath, nodePath });
+  }
   const authority = await loadSceneBinding({
     route,
     ...(sourceCandidate !== undefined ? { sourceCandidate } : {}),
