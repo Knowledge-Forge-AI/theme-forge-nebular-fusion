@@ -43,6 +43,10 @@ fn seed_adapter_dir() -> TestResult<TempDir> {
         temp.path.join("solar-sail-adapter.mjs"),
         b"legacy adapter\n",
     )?;
+    fs::write(
+        temp.path.join("material-compile.mjs"),
+        b"legacy material compiler\n",
+    )?;
     Ok(temp)
 }
 
