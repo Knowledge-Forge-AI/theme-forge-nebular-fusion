@@ -5,9 +5,11 @@ import type {
   AppThemeCompileResult,
   AppThemeStatus,
   AppThemeOpenedDocument,
+  AppThemeMaterialCompileResult,
   AppThemeOpenProfileResponse,
   AppThemeSaveProfileRequest,
   AppThemeSaveProfileResponse,
+  MaterialControls,
   PairedCompileResult,
   PairedProfile,
 } from "./types";
@@ -38,6 +40,16 @@ export class TauriAppThemeBridge implements AppThemeBridge {
   async pairedCompile(profile: PairedProfile, uiRevision?: number): Promise<PairedCompileResult> {
     return await invoke<PairedCompileResult>("studio_app_theme_paired_compile", {
       request: { profile, uiRevision },
+    });
+  }
+
+  async pairedMaterialCompile(
+    documentId: string,
+    controls: MaterialControls,
+    uiRevision?: number,
+  ): Promise<AppThemeMaterialCompileResult> {
+    return await invoke<AppThemeMaterialCompileResult>("studio_app_theme_paired_material_compile", {
+      request: { documentId, controls, uiRevision },
     });
   }
 
@@ -156,6 +168,54 @@ export class MockAppThemeBridge implements AppThemeBridge {
     this.status.activeSchemaVersion = document.schemaVersion;
     this.status.activeVerificationStatus = document.verificationStatus;
     return document;
+  }
+
+  async pairedMaterialCompile(
+    documentId: string,
+    controls: MaterialControls,
+    uiRevision: number = 1,
+  ): Promise<AppThemeMaterialCompileResult> {
+    this.status.latestRevision = uiRevision;
+    const digest = "0".repeat(64);
+    const hasReplacement = controls.material !== undefined;
+    return {
+      schemaVersion: "tfss.studio-material-compile-v1",
+      status: "success",
+      valid: true,
+      uiRevision,
+      preview: {
+        schemaVersion: "tfss.studio-material-preview-v1",
+        baseCss: ":root { --material-base: source; }",
+        ...(hasReplacement ? { materialCss: ":root { --material-preview: source-tint; }" } : {}),
+        ...(hasReplacement ? { materialSchemaVersion: "tfss.material-v1" as const } : {}),
+        digests: {
+          baseInputDigest: digest,
+          baseOutputDigest: digest,
+          baseReportDigest: digest,
+          ...(hasReplacement
+            ? {
+                materialInputDigest: digest,
+                materialSidecarOutputDigest: digest,
+                materialDescriptorDigest: digest,
+                materialCssOutputDigest: digest,
+              }
+            : {}),
+        },
+        verification: {
+          verificationStatus: hasReplacement ? "transformed" : "verified",
+          isTransformed: hasReplacement,
+          sourceProfileSha256: digest,
+          canonicalProfileSha256: digest,
+          canonicalDigest: digest,
+          originalSourceProfileSha256: digest,
+        },
+        diagnostics: [{
+          code: hasReplacement ? "MATERIAL_SIDECAR_COMPILED" : "MATERIAL_SIDECAR_OMITTED",
+          severity: "info",
+        }],
+      },
+      details: [],
+    };
   }
 
   async openProfile(): Promise<AppThemeOpenProfileResponse> {

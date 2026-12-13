@@ -34,12 +34,12 @@ const STUDIO_ROOT = existsSync(join(REPO_ROOT, "apps/studio/src-tauri/tauri.conf
 /** @typedef {{binding: SceneBinding, route: SceneRoute, sourceCandidate: string | null, pinSha256: string, pinPath: string, inventory: Array<{path: string, size: number, sha256: string}>, receipt: JsonRecord}} SceneVerification */
 
 // The maintained Solar Sail producer's EXPECTED_SOLAR_SAIL_INVENTORY_DIGEST is
-// the eight-member runtime digest. A published archive pin binds all 63 dist
+// the eight-member runtime digest. A published archive pin binds all 150 dist
 // members, so its retained full-binding digest is a separate authority here.
-const PUBLISHED_SOLAR_SAIL_FULL_BINDING_SIZE = 10_170;
-const PUBLISHED_SOLAR_SAIL_FULL_BINDING_SHA256 = "7248a3f6ac5de65b9e33b28717177b01d5adcb2d673ddaee19e0bec722d4e3fc";
-const PUBLISHED_SOLAR_SAIL_FULL_BINDING_MEMBER_COUNT = 63;
-const PUBLISHED_SOLAR_SAIL_FULL_BINDING_DIGEST = "0fdb11c3e4ebd0136e6c260f1a5c7c5626824aaff25ebccdf46545a0417f4676";
+const PUBLISHED_SOLAR_SAIL_FULL_BINDING_SIZE = 24_973;
+const PUBLISHED_SOLAR_SAIL_FULL_BINDING_SHA256 = "01ff3d678be284ccbc85093230cb7ffeecba40134fb6882435edf2ded8f891e1";
+const PUBLISHED_SOLAR_SAIL_FULL_BINDING_MEMBER_COUNT = 150;
+const PUBLISHED_SOLAR_SAIL_FULL_BINDING_DIGEST = "d7952fa9e94833b3f1b54a64f7fb98f8d7ccb440944d1bcb819669668e59706a";
 
 /** @param {unknown} value @returns {value is JsonRecord} */
 function isRecord(value) {

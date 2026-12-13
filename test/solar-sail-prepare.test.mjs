@@ -83,8 +83,8 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
 
   it("exports expected candidate constants and runtime members", () => {
     expect(EXPECTED_SOLAR_SAIL_NAME).toBe("@knowledge-forge-ai/theme-forge-solar-sail");
-    expect(EXPECTED_SOLAR_SAIL_VERSION).toBe("0.3.0");
-    expect(SUPPORTED_SOLAR_SAIL_VERSIONS).toContain("0.3.0");
+    expect(EXPECTED_SOLAR_SAIL_VERSION).toBe("0.4.0");
+    expect(SUPPORTED_SOLAR_SAIL_VERSIONS).toContain("0.4.0");
     expect(SUPPORTED_SOLAR_SAIL_VERSIONS).toContain("0.2.1");
     expect(SUPPORTED_SOLAR_SAIL_VERSIONS).toContain("0.1.0");
     expect(SOLAR_SAIL_RUNTIME_MEMBERS).toHaveLength(8);
@@ -97,7 +97,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
 
     expect(binding.schema).toBe("tfsb.solar-sail-binding-v1");
     expect(binding.name).toBe(EXPECTED_SOLAR_SAIL_NAME);
-    expect(binding.version).toBe("0.3.0");
+    expect(binding.version).toBe("0.4.0");
     expect(binding.runtimeMemberCount).toBe(8);
     expect(binding.members).toHaveLength(8);
     expect(binding.inventoryDigest).toMatch(/^[0-9a-f]{64}$/);
@@ -110,7 +110,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
   });
 
   it("fails closed when package version is unsupported", async () => {
-    const { pkgRoot } = await setupMockSolarSailPackage({ version: "0.4.0" });
+    const { pkgRoot } = await setupMockSolarSailPackage({ version: "0.5.0" });
     await expect(authenticateSolarSailCandidate(pkgRoot)).rejects.toThrow(/Unsupported Solar Sail version/);
   });
 
@@ -138,7 +138,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
     expect(binding1.inventoryDigest).not.toBe(binding2.inventoryDigest);
   });
 
-  const EXPECTED_SOLAR_SAIL_TARBALL_SHA256 = "65070c3478a1d55476c1b09fbe1dcadfdf7c3d3aa54a154bc9ac9e299411f415";
+  const EXPECTED_SOLAR_SAIL_TARBALL_SHA256 = "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
 
   function findCandidateTarball() {
     const currentStudioRoot = resolve(__dirname, "..");
@@ -175,7 +175,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
       }
     }
 
-    throw new Error(`[SOLAR_SAIL_TEST_FAIL] No authentic Solar Sail 0.3.0 candidate tarball found in ${authDir} or ${outboxDir}`);
+    throw new Error(`[SOLAR_SAIL_TEST_FAIL] No authentic Solar Sail 0.4.0 candidate tarball found in ${authDir} or ${outboxDir}`);
   }
 
   it("authenticates the authentic Solar Sail payload and full dist closure against expected digest and build pin", async () => {
@@ -194,7 +194,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
 
     expect(prepared.route).toBe("published-archive");
     expect(prepared.binding.schema).toBe("tfsb.solar-sail-binding-v1");
-    expect(prepared.binding.version).toBe("0.3.0");
+    expect(prepared.binding.version).toBe("0.4.0");
     expect(prepared.binding.runtimeMemberCount).toBe(prepared.binding.members.length);
     expect(prepared.binding.runtimeMemberCount).toBeGreaterThanOrEqual(42);
     for (const req of [

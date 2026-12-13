@@ -8,6 +8,7 @@ use crate::app_theme::paired_v2::{
 use crate::app_theme::types::{
     AppThemeCompileRequest, AppThemeCompileResponse, AppThemeExportRequest, AppThemeExportResponse,
     AppThemeOpenProfileResponse, AppThemePairedCompileRequest, AppThemePairedCompileResponse,
+    AppThemePairedMaterialCompileRequest, AppThemePairedMaterialCompileResponse,
     AppThemeSaveProfileRequest, AppThemeSaveProfileResponse, AppThemeStatus,
 };
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
@@ -61,6 +62,14 @@ pub(crate) fn studio_app_theme_paired_compile(
     state: tauri::State<'_, AppThemeState>,
 ) -> StudioResult<AppThemePairedCompileResponse> {
     state.paired_compile(request)
+}
+
+#[tauri::command(async)]
+pub(crate) fn studio_app_theme_paired_material_compile(
+    request: AppThemePairedMaterialCompileRequest,
+    state: tauri::State<'_, AppThemeState>,
+) -> StudioResult<AppThemePairedMaterialCompileResponse> {
+    state.paired_material_compile(request)
 }
 
 #[tauri::command(async)]

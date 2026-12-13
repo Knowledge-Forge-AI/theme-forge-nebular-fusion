@@ -16,13 +16,13 @@ const __dirname = dirname(__filename);
 const studioRoot = resolve(__dirname, "..");
 
 export const EXPECTED_SOLAR_SAIL_NAME = "@knowledge-forge-ai/theme-forge-solar-sail";
-export const EXPECTED_SOLAR_SAIL_VERSION = "0.3.0";
-export const SUPPORTED_SOLAR_SAIL_VERSIONS = Object.freeze(["0.3.0", "0.2.1", "0.1.0"]);
-export const EXPECTED_SOLAR_SAIL_INVENTORY_DIGEST = "d79c087c6bafa99888fd274895b8d5fe9ab6f27325a3469d159f2b1c9565c616";
-export const ADMITTED_SOLAR_SAIL_ARCHIVE_VERSION = "0.3.0";
-export const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE = 110_836;
+export const EXPECTED_SOLAR_SAIL_VERSION = "0.4.0";
+export const SUPPORTED_SOLAR_SAIL_VERSIONS = Object.freeze(["0.4.0", "0.3.0", "0.2.1", "0.1.0"]);
+export const EXPECTED_SOLAR_SAIL_INVENTORY_DIGEST = "c59200d0f50e9107148801dda774c4acf7c13a2b204007b871b1e917480aa0df";
+export const ADMITTED_SOLAR_SAIL_ARCHIVE_VERSION = "0.4.0";
+export const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE = 178_089;
 export const ADMITTED_SOLAR_SAIL_ARCHIVE_SHA256 =
-  "65070c3478a1d55476c1b09fbe1dcadfdf7c3d3aa54a154bc9ac9e299411f415";
+  "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
 
 export const SOLAR_SAIL_BINDING_SCHEMA = "tfsb.solar-sail-binding-v1";
 export const SOLAR_SAIL_BUILD_PIN_SCHEMA = "nebular-solar-sail-build-pin-v1";

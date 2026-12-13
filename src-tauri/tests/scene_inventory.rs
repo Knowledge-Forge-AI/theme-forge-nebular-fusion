@@ -24,10 +24,13 @@ fn handlers_inventory_permissions_and_scene_bridge_agree() -> Result<(), Box<dyn
     assert_eq!(expected.len(), inventory.len(), "duplicate native command");
     assert_eq!(
         expected.len(),
-        58,
+        59,
         "unexplained change from the 54-command 0.8 inventory plus studio_scene_suggest_path_splits, \
-         studio_scene_choose_webp_encoder and the two read-only illustration commands"
+         studio_scene_choose_webp_encoder, the two read-only illustration commands and \
+         studio_app_theme_paired_material_compile"
     );
+    assert!(expected.contains("studio_app_theme_paired_material_compile"));
+    assert!(!expected.contains("studio_app_theme_paired_material_export"));
     for command in [
         "studio_app_theme_paired_packet_create_v2",
         "studio_app_theme_paired_compile_v2",

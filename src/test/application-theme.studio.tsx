@@ -731,7 +731,10 @@ describe("TFNC13 profile document custody", () => {
     expect(inspection.textContent).toContain("Typography: Not specified");
     expect(inspection.textContent).toContain("Focus: Not specified");
 
-    expect(container.querySelectorAll(".design-controls-panel input, .design-controls-panel select")).toHaveLength(0);
+    // The only controls on a verified v2 document are the transient material preview controls.
+    const v2PanelControls = Array.from(container.querySelectorAll(".design-controls-panel input, .design-controls-panel select"));
+    expect(v2PanelControls.filter((control) => !control.closest("[data-testid=\"material-preview-controls\"]"))).toHaveLength(0);
+    expect(container.querySelectorAll("[data-testid=\"readonly-v2-inspection\"] input, [data-testid=\"readonly-v2-inspection\"] select")).toHaveLength(0);
     expect((screen.getByRole("button", { name: "Compile Theme" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Export Package…" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Load Forge Console" }) as HTMLButtonElement).disabled).toBe(true);

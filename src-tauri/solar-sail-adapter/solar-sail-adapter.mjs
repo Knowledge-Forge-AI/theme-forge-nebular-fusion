@@ -19,6 +19,7 @@ import {
   mapProfileToSolarSail,
   mapProfileToStellarLoom,
 } from "../solar-sail-payload/dist/index.js";
+import { compilePairedV2SolarMaterialRequest } from "./material-compile.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -27,6 +28,15 @@ const MAX_PROFILE_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_BASE64_CHARS = Math.ceil((MAX_PROFILE_DOCUMENT_BYTES * 4) / 3) + 4;
 const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const ERROR_CODE_RE = /^[A-Z0-9_]{1,64}$/;
+const MATERIAL_COMPILE_SCHEMA = "tfss.studio-material-compile-v1";
+const MATERIAL_REQUEST_KEYS = ["action", "sourceBytesBase64", "controls", "uiRevision"];
+const MATERIAL_ERROR_MESSAGES = Object.freeze({
+  REQUEST_REJECTED: "Material request rejected.",
+  SOURCE_REJECTED: "Source profile rejected.",
+  API_UNAVAILABLE: "Solar material compiler unavailable.",
+  COMPILATION_REJECTED: "Material compilation rejected.",
+  INTERNAL_FAILURE: "Material compilation failed.",
+});
 
 function sanitizeText(value, maxChars = 512) {
   const raw = typeof value === "string" ? value : String(value ?? "");
@@ -106,6 +116,89 @@ function decodeBase64Strict(b64) {
     throw new Error("INVALID_BASE64_ENVELOPE");
   }
   return buf;
+}
+
+function materialError(uiRevision, errorCode) {
+  const code = Object.hasOwn(MATERIAL_ERROR_MESSAGES, errorCode)
+    ? errorCode
+    : "INTERNAL_FAILURE";
+  return {
+    schemaVersion: MATERIAL_COMPILE_SCHEMA,
+    status: "error",
+    valid: false,
+    uiRevision,
+    preview: null,
+    errorCode: code,
+    error: MATERIAL_ERROR_MESSAGES[code],
+    details: [],
+  };
+}
+
+function materialRevision(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function materialCompileRequest(request) {
+  const candidateRevision = request && typeof request === "object" ? request.uiRevision : undefined;
+  const revision = candidateRevision === undefined ? 0 : materialRevision(candidateRevision);
+  if (revision === null) return materialError(0, "REQUEST_REJECTED");
+  if (!request || typeof request !== "object" || Array.isArray(request)) {
+    return materialError(revision, "REQUEST_REJECTED");
+  }
+  const keys = Object.keys(request);
+  if (keys.some((key) => !MATERIAL_REQUEST_KEYS.includes(key))) {
+    return materialError(revision, "REQUEST_REJECTED");
+  }
+  if (request.action !== "paired_material_compile") {
+    return materialError(revision, "REQUEST_REJECTED");
+  }
+
+  let sourceBytes;
+  try {
+    sourceBytes = decodeBase64Strict(request.sourceBytesBase64);
+  } catch {
+    return materialError(revision, "SOURCE_REJECTED");
+  }
+
+  let result;
+  try {
+    result = compilePairedV2SolarMaterialRequest(
+      solarSail,
+      sourceBytes,
+      request.controls
+    );
+  } catch {
+    return materialError(revision, "INTERNAL_FAILURE");
+  }
+  if (!result || typeof result !== "object" || result.schemaVersion !== MATERIAL_COMPILE_SCHEMA) {
+    return materialError(revision, "INTERNAL_FAILURE");
+  }
+  if (result.status === "error") {
+    return {
+      schemaVersion: MATERIAL_COMPILE_SCHEMA,
+      status: "error",
+      valid: false,
+      uiRevision: revision,
+      preview: null,
+      errorCode: Object.hasOwn(MATERIAL_ERROR_MESSAGES, result.errorCode)
+        ? result.errorCode
+        : "INTERNAL_FAILURE",
+      error: Object.hasOwn(MATERIAL_ERROR_MESSAGES, result.errorCode)
+        ? MATERIAL_ERROR_MESSAGES[result.errorCode]
+        : MATERIAL_ERROR_MESSAGES.INTERNAL_FAILURE,
+      details: [],
+    };
+  }
+  if (result.status !== "ok" || result.valid !== true || !result.preview || typeof result.preview !== "object") {
+    return materialError(revision, "INTERNAL_FAILURE");
+  }
+  return {
+    schemaVersion: MATERIAL_COMPILE_SCHEMA,
+    status: "ok",
+    valid: true,
+    uiRevision: revision,
+    preview: result.preview,
+  };
 }
 
 const COLOR_TOKEN_KEYS = [
@@ -543,6 +636,10 @@ async function handle(request) {
 
     case "bind_document": {
       return bindDocumentRequest(request, uiRevision);
+    }
+
+    case "paired_material_compile": {
+      return materialCompileRequest(request);
     }
 
     case "compile": {

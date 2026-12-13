@@ -39,15 +39,15 @@ describe("paired-v2 adapter closure", () => {
     return directory;
   }
 
-  test("accepts the maintained seven-file source closure", async () => {
+  test("accepts the maintained eight-file source closure", async () => {
     const directory = await copyFixture("source");
     const receipt = await verifyPairedV2AdapterDirectory(directory);
 
     assert.equal(receipt.schema, PAIRED_V2_ADAPTER_SCHEMA);
     assert.equal(receipt.directory, PAIRED_V2_ADAPTER_DIRECTORY);
-    assert.equal(receipt.bytes, 108_034);
+    assert.equal(receipt.bytes, 130_148);
     assert.deepEqual(receipt.files, PAIRED_V2_ADAPTER_INVENTORY);
-    assert.equal(receipt.files.length, 7);
+    assert.equal(receipt.files.length, 8);
     assert.equal(typeof receipt.sha256, "string");
     assert.equal(receipt.sha256.length, 64);
   });

@@ -35,6 +35,11 @@ export const PAIRED_V2_ADAPTER_INVENTORY = Object.freeze([
     sha256: "436e278cdbe3a37e06048504df3897d65230318f17b7ebd754060c2866703324",
   }),
   Object.freeze({
+    path: "material-compile.mjs",
+    bytes: 18_892,
+    sha256: "216540ae12cca3b78134c3dec1daa73f9c55262823162ef6dd11e6e978b04ce8",
+  }),
+  Object.freeze({
     path: "paired-v2-adapter.mjs",
     bytes: 5_601,
     sha256: "aaad826832616abc7e84eb72fbf2a17b94950de7afaaafd3df72b01b43fc8ded",
@@ -51,8 +56,8 @@ export const PAIRED_V2_ADAPTER_INVENTORY = Object.freeze([
   }),
   Object.freeze({
     path: "solar-sail-adapter.mjs",
-    bytes: 28_998,
-    sha256: "d128b824f444d60da1404622f3698d33f09a17a58aed9b3289fd24d805901276",
+    bytes: 32_220,
+    sha256: "f80e62ae48ea9629fb35bec1b5a1271aca4262ddc60c7447fa0e0688d3432ef8",
   }),
 ]);
 
