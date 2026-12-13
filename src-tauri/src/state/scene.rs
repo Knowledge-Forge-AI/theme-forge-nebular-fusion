@@ -290,6 +290,25 @@ impl SceneState {
             request.expected.as_ref(),
             request.replacement_intent_id.as_deref(),
         )?;
+        let result = self.create_new_draft(request, &reservation);
+        self.release_on_error(&result, &reservation);
+        result
+    }
+
+    /// A failed replacement must not leave its reservation active: the next
+    /// Open, Import or New would then be refused as stale. Only the failing
+    /// request's own reservation is released, so a newer one survives.
+    fn release_on_error<T>(&self, result: &StudioResult<T>, reservation: &ReplacementReservation) {
+        if result.is_err() {
+            self.cancel_replacement(reservation);
+        }
+    }
+
+    fn create_new_draft(
+        &self,
+        request: SceneNewRequest,
+        reservation: &ReplacementReservation,
+    ) -> StudioResult<SceneDraftResponse> {
         let mut scene = VectorScene::default();
         if let Some(profile) = request.profile {
             scene.profile = profile;
@@ -312,7 +331,7 @@ impl SceneState {
         }
 
         let mut session = self.lock()?;
-        session.validate_replacement_intent(&reservation)?;
+        session.validate_replacement_intent(reservation)?;
         session.next_revision()?;
         session.invalidate_evidence();
         session.token_snapshot_id = None;
@@ -358,7 +377,17 @@ impl SceneState {
         path: PathBuf,
         reservation: ReplacementReservation,
     ) -> StudioResult<SceneDraftResponse> {
-        self.lock()?.validate_replacement_intent(&reservation)?;
+        let result = self.open_selected_file(path, &reservation);
+        self.release_on_error(&result, &reservation);
+        result
+    }
+
+    fn open_selected_file(
+        &self,
+        path: PathBuf,
+        reservation: &ReplacementReservation,
+    ) -> StudioResult<SceneDraftResponse> {
+        self.lock()?.validate_replacement_intent(reservation)?;
         let bytes = read_selected_bytes(&path, MAX_SCENE_FILE_BYTES)?;
         let source_id = crate::scene::io::selected_source_id(&path)?;
         let scene: VectorScene = serde_json::from_slice(&bytes)
@@ -378,7 +407,7 @@ impl SceneState {
         }
 
         let mut session = self.lock()?;
-        session.validate_replacement_intent(&reservation)?;
+        session.validate_replacement_intent(reservation)?;
 
         let display = display_name(&path);
         let digest = compute_sha256(&bytes);
@@ -419,11 +448,7 @@ impl SceneState {
         reservation: ReplacementReservation,
     ) -> StudioResult<SceneImportResponse> {
         let result = self.import_selected_svg(path, &reservation);
-        if result.is_err()
-            && let Ok(mut session) = self.lock()
-        {
-            session.cancel_replacement_intent(&reservation);
-        }
+        self.release_on_error(&result, &reservation);
         result
     }
 
@@ -1997,6 +2022,93 @@ mod real_boundary_tests {
                 "{request:?}"
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reservation_release_tests {
+    use super::*;
+    use crate::scene::protocol_dto::*;
+    use crate::scene::types::*;
+    use std::fs;
+
+    struct DirGuard(PathBuf);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn engineless(tag: &str) -> Result<(SceneState, DirGuard), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "scene-reservation-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir(&dir)?;
+        let state = SceneState::new(SceneRunner::new(
+            dir.join("absent-node"),
+            dir.join("absent-engine.js"),
+        ));
+        Ok((state, DirGuard(dir)))
+    }
+
+    fn active(state: &SceneState) -> Result<Option<ReplacementReservation>, StudioCommandError> {
+        Ok(state.lock()?.active_replacement_intent.clone())
+    }
+
+    #[test]
+    fn rejected_open_releases_its_reservation() -> Result<(), Box<dyn std::error::Error>> {
+        let (state, guard) = engineless("open")?;
+        let path = guard.0.join("not-a-scene.json");
+        fs::write(&path, br#"{"ordinary":"json"}"#)?;
+        let reservation = state.begin_replacement(None, None)?;
+        let error = state
+            .open_file(path, reservation)
+            .err()
+            .ok_or("expected the open to be rejected")?;
+        assert_eq!(error.reason_code(), StudioReasonCode::SelectionRejected);
+        assert_eq!(active(&state)?, None);
+        // The next replacement is admitted with any client intent id.
+        state.begin_replacement(None, Some("next-intent"))?;
+        Ok(())
+    }
+
+    #[test]
+    fn failed_new_releases_its_reservation() -> Result<(), Box<dyn std::error::Error>> {
+        let (state, _guard) = engineless("new")?;
+        let error = state
+            .new_draft(SceneNewRequest {
+                expected: None,
+                replacement_intent_id: None,
+                profile: Some(SceneProfile::Diagram),
+                preset: None,
+                artboard: None,
+                title: None,
+            })
+            .err()
+            .ok_or("expected New to fail without an engine")?;
+        assert_eq!(
+            error.reason_code(),
+            StudioReasonCode::SidecarArtifactUnavailable
+        );
+        assert_eq!(active(&state)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn older_failure_keeps_a_newer_reservation() -> Result<(), Box<dyn std::error::Error>> {
+        let (state, guard) = engineless("newer")?;
+        let path = guard.0.join("not-a-scene.json");
+        fs::write(&path, br#"{"ordinary":"json"}"#)?;
+        let older = state.begin_replacement(None, None)?;
+        let newer = state.begin_replacement(None, None)?;
+        assert_ne!(older, newer);
+        assert!(state.open_file(path, older).is_err());
+        assert_eq!(active(&state)?, Some(newer));
         Ok(())
     }
 }

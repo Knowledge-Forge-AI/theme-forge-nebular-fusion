@@ -138,7 +138,7 @@ fn target_runtime(binding: Binding) -> StudioResult<Binding> {
     Ok(binding)
 }
 
-#[cfg(not(nebular_source_build))]
+#[cfg(all(not(nebular_source_build), not(nebular_release_scene)))]
 fn scene_binding() -> StudioResult<Binding> {
     target_runtime(
         serde_json::from_str(include_str!(
@@ -146,6 +146,17 @@ fn scene_binding() -> StudioResult<Binding> {
         ))
         .map_err(|_| invalid())?,
     )
+}
+
+// Release builds for a target with a committed dense binding ship the dense
+// worker; build.rs copies that binding for the build target.
+#[cfg(all(not(nebular_source_build), nebular_release_scene))]
+static RELEASE_SCENE_BINDING_JSON: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/release-scene-binding.json"));
+
+#[cfg(all(not(nebular_source_build), nebular_release_scene))]
+fn scene_binding() -> StudioResult<Binding> {
+    target_runtime(serde_json::from_str(RELEASE_SCENE_BINDING_JSON).map_err(|_| invalid())?)
 }
 
 #[cfg(nebular_source_build)]

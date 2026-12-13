@@ -1,7 +1,10 @@
 #[path = "src/command_inventory.rs"]
 mod command_inventory;
 
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
 
 fn valid_hex_64(s: &str) -> bool {
     s.len() == 64
@@ -355,10 +358,49 @@ fn tarball_runtime_pin(content: &str, target_env: &str) -> Result<String, io::Er
     Ok(serde_json::json!({ "sha256": sha256, "bytes": bytes }).to_string())
 }
 
+/// Release (archive) builds ship the dense Scene worker when the target has a
+/// committed release binding (tools/dense-scene-release.mjs). The binding is
+/// derived from the committed closure, never from the prepared payload.
+fn release_scene_binding(
+    manifest_dir: &Path,
+    target: &str,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let path = manifest_dir
+        .join("..")
+        .join("protocol/scene-workbench-v1/dense-release")
+        .join(format!("{target}.json"));
+    println!("cargo:rerun-if-changed={}", path.display());
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path)?;
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(io::Error::other)?;
+    let field = |key: &str| value.get(key).and_then(serde_json::Value::as_str);
+    let files_ok = value
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|files| !files.is_empty());
+    if field("schema") != Some("tfsb.nebular-framed-scene-binding-v1")
+        || field("wireProtocol") != Some("dense-frame-v1")
+        || value
+            .pointer("/node/target")
+            .and_then(serde_json::Value::as_str)
+            != Some(target)
+        || !files_ok
+    {
+        return Err(io::Error::other(format!(
+            "release Scene binding for {target} is not a dense binding for that target"
+        ))
+        .into());
+    }
+    Ok(Some(raw))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rustc-check-cfg=cfg(nebular_source_build)");
     println!("cargo:rustc-check-cfg=cfg(nebular_runtime_pin)");
     println!("cargo:rustc-check-cfg=cfg(nebular_solar_sail_pin)");
+    println!("cargo:rustc-check-cfg=cfg(nebular_release_scene)");
     println!("cargo:rerun-if-env-changed=NEBULAR_BUILD_MODE");
     println!("cargo:rerun-if-env-changed=TARGET");
 
@@ -400,6 +442,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("cargo:rustc-env=NEBULAR_SOLAR_SAIL_SOURCE_CANDIDATE={source_candidate}");
         }
         _ => {
+            if let Some(binding) = release_scene_binding(&manifest_dir, &target_env)? {
+                fs::write(out_dir.join("release-scene-binding.json"), binding)?;
+                println!("cargo:rustc-cfg=nebular_release_scene");
+            }
             let manifest_path = manifest_dir.join("sidecar-payload").join("manifest.json");
             println!("cargo:rerun-if-changed={}", manifest_path.display());
             if manifest_path.is_file() {

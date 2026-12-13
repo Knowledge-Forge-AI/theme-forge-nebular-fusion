@@ -181,12 +181,14 @@ export async function readFramedSceneManifest(path, {manifestSha256, coreArchive
   return manifest;
 }
 
-export async function prepareFramedScenePayload({ inputsRoot, destination, node, manifest, expectedSha256, sourceIdentity, nixRuntime = null }) {
+/**
+ * The payload a framed Scene manifest admits, computed without writing or running
+ * anything: its files (with the provenance record) and the binding receipt. The
+ * Node pin comes from the release identity for the manifest's target.
+ */
+export async function planFramedScenePayload({ inputsRoot, manifest, expectedSha256, sourceIdentity, nixRuntime = null }) {
   const input = parseFramedSceneInput(manifest, expectedSha256, sourceIdentity);
   const nodePin = runtimePin(input.target, nixRuntime);
-  const runtime = await checkedBytes(node, nodePin.bytes);
-  requireBinding(sceneRuntimeIdentity(runtime, {node: nodePin}, nixRuntime).target === input.target
-    && runtime.length === nodePin.bytes && hash(runtime) === nodePin.sha256, "Framed Scene Node identity mismatch");
   const root = resolve(inputsRoot);
   await validateInventory(root, input.files);
 
@@ -213,7 +215,19 @@ export async function prepareFramedScenePayload({ inputsRoot, destination, node,
     sha256: hash(files.map(file => `${file.path}:${file.sha256}`).join("\n")),
   };
   validateFramedSceneBinding(receipt, sourceIdentity, nixRuntime);
+  return { receipt, sources };
+}
+
+export async function prepareFramedScenePayload({ inputsRoot, destination, node, manifest, expectedSha256, sourceIdentity, nixRuntime = null }) {
+  const input = parseFramedSceneInput(manifest, expectedSha256, sourceIdentity);
+  const nodePin = runtimePin(input.target, nixRuntime);
+  const runtime = await checkedBytes(node, nodePin.bytes);
+  requireBinding(sceneRuntimeIdentity(runtime, {node: nodePin}, nixRuntime).target === input.target
+    && runtime.length === nodePin.bytes && hash(runtime) === nodePin.sha256, "Framed Scene Node identity mismatch");
+  const { receipt, sources } = await planFramedScenePayload({ inputsRoot, manifest, expectedSha256, sourceIdentity, nixRuntime });
+  const files = receipt.files;
   const output = resolve(destination);
+
   await requireDirectoryAncestry(dirname(output));
   try {
     await mkdir(output, {mode: 0o755});
