@@ -158,8 +158,11 @@ For the SVG-first illustration roadmap, in this order, each a PR into
      - **New command:** `studio_scene_choose_webp_encoder` opens a file picker
        for `magick`. The page gets status through `studio_scene_status`.
      - **Proof** (December 12, on the desktop): the Hikari and Rei Ai exports
-       match the Burst CLI's receipts byte for byte (180,038 and 300,988
-       bytes), and so do their full-size PNGs. ImageMagick needs a writable
+       match the Burst CLI's receipts byte for byte (183,954 and 300,988
+       bytes at quality 94 with sharp chroma), and so do their full-size
+       PNGs. On December 13 the hosted 0.9.0 macOS candidate's WebP worker
+       reproduced both with ImageMagick 7.1.2-23. Without sharp chroma,
+       Hikari is 180,038 bytes. ImageMagick needs a writable
        temporary folder, which the development sandbox doesn't provide, so
        this check runs outside it.
 
