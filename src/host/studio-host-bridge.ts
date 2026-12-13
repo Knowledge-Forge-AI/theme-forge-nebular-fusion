@@ -3,7 +3,7 @@ import type { StudioBrandPlanStartRequest, StudioBrandPlanStartResult, StudioPla
 import { validatePlanCancelResult, validatePlanEvent, validatePlanResult } from "../brand-plans/validators";
 import type {
   ProjectOpenMode, SourceSelectKind, StudioHostBridge, StudioHostState, StudioHostStateEvent,
-  StudioHostCapabilitySummary, StudioHostStatus, StudioProjectOpen, StudioProjectSelectResult, StudioSourceOpen, StudioSourceSelectResult,
+  StudioHostCapabilitySummary, StudioHostStatus, StudioIllustrationCapability, StudioProjectOpen, StudioProjectSelectResult, StudioSourceOpen, StudioSourceSelectResult,
 } from "../protocol/contracts";
 import packageJson from "../../package.json";
 
@@ -70,12 +70,16 @@ export function validateHostStatus(value: unknown): StudioHostStatus {
   const item = record(value, ["capabilities", "lastReasonCode", "manifestDigest", "methods", "projectOpenCount", "raster", "schemaVersion", "selectedProtocolVersion", "serverVersion", "sourceOpenCount", "state", "studioVersion"]);
   const raster = record(item.raster, ["available", "qualificationIdentity"]);
   if (item.schemaVersion !== 1 || item.studioVersion !== packageJson.version || !states.includes(item.state as StudioHostState) || !Array.isArray(item.methods) || item.methods.length > 64 || !item.methods.every((method) => typeof method === "string" && method.length > 0 && method.length <= 64) || typeof raster.available !== "boolean") throw new StudioHostValidationError();
-  const selected = item.selectedProtocolVersion === null ? null : item.selectedProtocolVersion === "1.2" ? "1.2" : (() => { throw new StudioHostValidationError(); })();
+  const selected = item.selectedProtocolVersion === null ? null
+    : item.selectedProtocolVersion === "1.2" || item.selectedProtocolVersion === "1.3" ? item.selectedProtocolVersion
+      : (() => { throw new StudioHostValidationError(); })();
   const qualificationIdentity = nullableString(raster.qualificationIdentity, 71, publicDigest);
   if ((raster.available && qualificationIdentity !== `sha256:${"4bb08e677b87ef1ca74c35c5c22f547cebef4c22a1f98a08a9246fd9397d0f11"}`) || (!raster.available && qualificationIdentity !== null)) throw new StudioHostValidationError();
   let capabilities: StudioHostStatus["capabilities"] = null;
   if (item.capabilities !== null) {
-    const summary = record(item.capabilities, ["baseMethods", "brandReads", "brandSourcePurposes", "limits", "planCapabilities"]);
+    const summary = record(item.capabilities, selected === "1.3"
+      ? ["baseMethods", "brandReads", "brandSourcePurposes", "illustration", "limits", "planCapabilities"]
+      : ["baseMethods", "brandReads", "brandSourcePurposes", "limits", "planCapabilities"]);
     const limits = record(summary.limits, ["assetPageSizeDefault", "assetPageSizeMax", "assetPageSizeMin", "brandPageSizeDefault", "brandPageSizeMax", "brandPageSizeMin", "maxDiffResultBytes", "maxFrameBytes", "maxQaResultBytes"]);
     const plans = record(summary.planCapabilities, ["consumerInstall", "consumerSync", "derive", "export", "qaBaseline"]);
     const exactList = (actual: unknown, expected: readonly string[]) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]) && new Set(actual).size === actual.length;
@@ -95,16 +99,35 @@ export function validateHostStatus(value: unknown): StudioHostStatus {
       consumerInstall: true, consumerSync: true, derive: true,
       export: raster.available, qaBaseline: raster.available,
     };
+    let illustration: StudioIllustrationCapability | undefined;
+    if (selected === "1.3") {
+      const illustrationRecord = record(summary.illustration, ["limits", "methods", "schemaVersion", "state"]);
+      const methods = record(illustrationRecord.methods, ["open", "previewGet"]);
+      const illustrationLimits = record(illustrationRecord.limits, ["maxDerivativeHandles", "maxDimension", "maxPixels", "maxPreviewBytes"]);
+      if (illustrationRecord.schemaVersion !== 1 || illustrationRecord.state !== "read-only"
+          || methods.open !== true || methods.previewGet !== true
+          || illustrationLimits.maxPreviewBytes !== 4_194_304
+          || illustrationLimits.maxDimension !== 1_024
+          || illustrationLimits.maxPixels !== 1_048_576
+          || illustrationLimits.maxDerivativeHandles !== 4) throw new StudioHostValidationError();
+      illustration = {
+        schemaVersion: 1,
+        methods: { open: true, previewGet: true },
+        limits: { maxPreviewBytes: 4_194_304, maxDimension: 1_024, maxPixels: 1_048_576, maxDerivativeHandles: 4 },
+        state: "read-only",
+      };
+    }
     capabilities = {
       baseMethods: [...baseMethods], brandReads: [...brandReads], brandSourcePurposes: [...brandSourcePurposes],
       limits: publicLimits, planCapabilities: publicPlans,
+      ...(illustration ? { illustration } : {}),
     };
   }
   const serverVersion = nullableString(item.serverVersion, 64);
   const lastReasonCode = nullableString(item.lastReasonCode, 64, /^[a-z0-9-]+$/u);
   const ready = item.state === "ready";
   if (ready) {
-    if (capabilities === null || selected !== "1.2" || serverVersion !== "0.1.0"
+    if (capabilities === null || (selected !== "1.2" && selected !== "1.3") || serverVersion !== "0.1.0"
         || lastReasonCode !== null) throw new StudioHostValidationError();
   } else if (capabilities !== null || selected !== null || serverVersion !== null
       || item.methods.length !== 0 || raster.available || qualificationIdentity !== null) {

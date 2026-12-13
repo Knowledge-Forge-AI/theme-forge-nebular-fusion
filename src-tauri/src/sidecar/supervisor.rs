@@ -28,6 +28,7 @@ use crate::sidecar::protocol::{
 };
 use crate::state::plan_coordinator::PlanSessionContext;
 
+mod illustration;
 mod plan;
 pub(crate) use plan::PlanApplyExecution;
 
@@ -47,6 +48,8 @@ pub(crate) struct SidecarSupervisor {
     project_open_count: u32,
     source_open_count: u32,
     session_generation: u64,
+    selected_protocol_version: Option<&'static str>,
+    illustration_snapshot: Option<crate::sidecar::illustration_protocol::IllustrationSnapshot>,
     current_project: Option<String>,
     brand_sources: BTreeSet<String>,
     events: Option<Channel<StudioHostStateEvent>>,
@@ -73,6 +76,8 @@ impl SidecarSupervisor {
             project_open_count: 0,
             source_open_count: 0,
             session_generation: 0,
+            selected_protocol_version: None,
+            illustration_snapshot: None,
             current_project: None,
             brand_sources: BTreeSet::new(),
             events: None,
@@ -122,6 +127,10 @@ impl SidecarSupervisor {
     }
 
     fn publish(&mut self, state: HostLifecycleState, reason: Option<&'static str>) {
+        if !matches!(&state, HostLifecycleState::Ready) {
+            self.selected_protocol_version = None;
+            self.illustration_snapshot = None;
+        }
         self.state = state.clone();
         self.last_reason_code = reason;
         self.sequence = self.sequence.saturating_add(1);
@@ -216,8 +225,11 @@ impl SidecarSupervisor {
             studio_version: env!("CARGO_PKG_VERSION"),
             manifest_digest: self.manifest_digest.clone(),
             state: self.state.clone(),
-            selected_protocol_version: matches!(self.state, HostLifecycleState::Ready)
-                .then(|| "1.2".to_owned()),
+            selected_protocol_version: if matches!(self.state, HostLifecycleState::Ready) {
+                self.selected_protocol_version.map(str::to_owned)
+            } else {
+                None
+            },
             server_version,
             methods,
             capabilities,
@@ -313,7 +325,7 @@ impl SidecarSupervisor {
         let initialize = InitializeParams {
             protocol: "tfsb.studio",
             min_version: "1.0",
-            max_version: "1.2",
+            max_version: "1.3",
             client: ClientIdentity {
                 name: "tfsb-studio",
                 version: "0.1.0",
@@ -366,6 +378,11 @@ impl SidecarSupervisor {
             );
             return Err(StudioCommandError::new(reason));
         }
+        self.selected_protocol_version = match result.selected_version.as_str() {
+            "1.2" => Some("1.2"),
+            "1.3" => Some("1.3"),
+            _ => None,
+        };
         process.nonce = result.session_nonce;
         process.server_version = result.server.version;
         process.methods = result
@@ -405,6 +422,7 @@ impl SidecarSupervisor {
     ) -> PublicCapabilitySummary {
         let brand = &capabilities.brand;
         PublicCapabilitySummary {
+            illustration: capabilities.illustration.as_ref().cloned(),
             base_methods: vec![
                 "assetDiff",
                 "assetGet",
@@ -478,7 +496,7 @@ impl SidecarSupervisor {
             "workspaceStatus",
         ];
         if result.protocol != "tfsb.studio"
-            || result.selected_version != "1.2"
+            || !matches!(result.selected_version.as_str(), "1.2" | "1.3")
             || result.server.name != "tfsb-studio-service"
             || result.server.version != "0.1.0"
             || result.session_nonce.len() != 43
@@ -489,6 +507,16 @@ impl SidecarSupervisor {
             || result.capabilities.methods.len() != METHODS.len()
         {
             return Err(());
+        }
+        match result.selected_version.as_str() {
+            "1.2" if result.capabilities.illustration.is_absent() => {}
+            "1.3"
+                if result
+                    .capabilities
+                    .illustration
+                    .as_ref()
+                    .is_some_and(|value| value.validate().is_ok()) => {}
+            _ => return Err(()),
         }
         for method in METHODS {
             if result.capabilities.methods.get(*method) != Some(&true) {

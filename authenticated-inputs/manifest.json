@@ -1,13 +1,13 @@
 {
   "fileCount": 15,
-  "totalBytes": 6291854,
-  "treeDigest": "307fc2c223d7505a28400ebd00daeb60c537819fc4b8005b2918fa9c30a10c4a",
+  "totalBytes": 6420044,
+  "treeDigest": "18cecef55cb6a37c36b996d29cfc4b82b16b059d038bea2a7c3c36e52172969f",
   "files": [
     {
       "path": "core-tarball/knowledge-forge-ai-theme-forge-stellar-burst-0.7.0.tgz",
-      "size": 646798,
+      "size": 774840,
       "mode": 420,
-      "sha256": "c4b609a0b4705b17483577d5bde5deea518a83af08ce4d93c4662fa7cacc7d88"
+      "sha256": "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f"
     },
     {
       "path": "core/package-lock.json",
@@ -17,9 +17,9 @@
     },
     {
       "path": "core/package.json",
-      "size": 3072,
+      "size": 3220,
       "mode": 420,
-      "sha256": "72046ac430a7fcc5da02731e5c3195f8ec45911caa344d6b747b7b9b98e18212"
+      "sha256": "70d69044ba59cd8f92409aa2c28a8f65865880937b54c1bbd04f287f41ce70c4"
     },
     {
       "path": "loom-binding.json",
@@ -37,7 +37,7 @@
       "path": "publication-manifest.json",
       "size": 2934,
       "mode": 420,
-      "sha256": "5a2e6f5a5678316412a47e14018903481054ebf45b0396828e380ebfe187d926"
+      "sha256": "cb7bec2f58757c12aec3438ce08b9da127a30e80f642243b1bbf7ef5cc7bbdc4"
     },
     {
       "path": "raster-tarball/knowledge-forge-ai-tfsb-raster-resvg-0.0.0-tfsb47f.tgz",
@@ -67,13 +67,13 @@
       "path": "source-candidate.json",
       "size": 317,
       "mode": 420,
-      "sha256": "e738a5f3c3ec5180ff65e10013aa0f5598cdb49c690c59b2c28b22dcc632bf1b"
+      "sha256": "b5f8edc7e91dd525f9e01c11fb5f47ab1fc35397626876337435c1a5a7ed9997"
     },
     {
       "path": "stellar-binding.json",
       "size": 8397,
       "mode": 420,
-      "sha256": "76b320b9f339ba635cef771baac35bafab231623a35399936043bc5664938b0e"
+      "sha256": "1a0446fda5de180c8a664ae8b9a4770ff44e6bc854edfc4d65e2a675a0ee4c43"
     },
     {
       "path": "tooling-tarball/node-build-types.tgz",

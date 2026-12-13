@@ -58,6 +58,8 @@ pub(crate) struct PublicCapabilitySummary {
     pub(crate) brand_source_purposes: Vec<&'static str>,
     pub(crate) limits: PublicCapabilityLimits,
     pub(crate) plan_capabilities: PublicPlanCapabilities,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) illustration: Option<crate::sidecar::illustration_protocol::IllustrationCapability>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,6 +206,8 @@ pub(crate) struct ServerCapabilities {
     pub(crate) methods: BTreeMap<String, bool>,
     pub(crate) limits: BTreeMap<String, u64>,
     pub(crate) brand: BrandCapabilities,
+    #[serde(default)]
+    pub(crate) illustration: crate::sidecar::illustration_protocol::IllustrationCapabilityField,
 }
 
 #[derive(Debug, Deserialize)]

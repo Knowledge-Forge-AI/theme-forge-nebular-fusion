@@ -110,7 +110,7 @@ fn synthetic_test_nonce(counter: u64) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&digest[..32])
 }
 
-fn valid_initialize() -> InitializeResult {
+pub(super) fn valid_initialize() -> InitializeResult {
     let methods = [
         "assetDiff",
         "assetGet",
@@ -195,6 +195,8 @@ fn valid_initialize() -> InitializeResult {
         },
         session_nonce: synthetic_test_nonce(1),
         capabilities: ServerCapabilities {
+            illustration:
+                crate::sidecar::illustration_protocol::IllustrationCapabilityField::Absent,
             methods,
             limits,
             brand: BrandCapabilities {
@@ -292,7 +294,7 @@ fn real_packaged_sidecar_negotiates_1_1_and_reaps() -> Result<(), String> {
             ));
         }
     };
-    if status.selected_protocol_version.as_deref() != Some("1.2")
+    if status.selected_protocol_version.as_deref() != Some("1.3")
         || status.server_version.as_deref() != Some("0.1.0")
     {
         return Err("sidecar selected an invalid protocol identity".to_owned());
