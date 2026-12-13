@@ -61,12 +61,13 @@ pub(crate) fn studio_scene_open(
         .add_filter("Vector Scene JSON", &["json"])
         .blocking_pick_file();
 
-    let selected = selected
-        .map(|s| {
-            s.into_path()
-                .map_err(|_| StudioCommandError::new(StudioReasonCode::SelectionRejected))
-        })
-        .transpose()?;
+    let selected = match selected.map(|s| s.into_path()).transpose() {
+        Ok(selected) => selected,
+        Err(_) => {
+            state.cancel_replacement(&reservation);
+            return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
+        }
+    };
 
     let Some(path) = selected else {
         state.cancel_replacement(&reservation);
@@ -105,12 +106,13 @@ pub(crate) fn studio_scene_import_svg(
         .add_filter("Scalable Vector Graphics", &["svg"])
         .blocking_pick_file();
 
-    let selected = selected
-        .map(|s| {
-            s.into_path()
-                .map_err(|_| StudioCommandError::new(StudioReasonCode::SelectionRejected))
-        })
-        .transpose()?;
+    let selected = match selected.map(|s| s.into_path()).transpose() {
+        Ok(selected) => selected,
+        Err(_) => {
+            state.cancel_replacement(&reservation);
+            return Err(StudioCommandError::new(StudioReasonCode::SelectionRejected));
+        }
+    };
 
     let Some(path) = selected else {
         state.cancel_replacement(&reservation);
