@@ -211,6 +211,19 @@ another public repository first.
      lines), `app_theme` host changes, the `studio_app_theme_paired_material_compile`
      command and permission, the Application Theme lab controls and the
      smoke driver. The Sail pin moves to an archive with 6b.
+   - **Decision (December 12), 6c as ported:** the admission and route
+     tools and their parser closure are not ported. They existed to admit a
+     material-capable Sail built from source, because the published Sail
+     0.3.0 had no material modules. Nebular now pins a Sail 0.4.0 archive
+     (178,089 bytes, SHA-256 `1b59808a…`) packed from Sail `staging` after
+     6b, and the existing archive route binds all 150 of its `dist` files,
+     the material modules included. The material smoke driver is also
+     left out: the command inventory test covers the command's presence and the
+     material export command's absence, and the adapter's own tests
+     (`tools/material-adapter-tests.mjs`) compile the Terminal Nova
+     profile with and without a replacement. The pin moves to the
+     published Sail 0.4.0 tarball when it is released; its bytes should
+     match.
 
 Steps 5 and 6 are independent of each other, so either can go first.
 

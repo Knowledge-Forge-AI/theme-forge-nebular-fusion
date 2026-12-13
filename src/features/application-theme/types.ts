@@ -458,10 +458,99 @@ export interface PairedCompileResult {
   error?: string;
 }
 
+export type MaterialReducedTransparency = "preserve" | "reduce";
+
+/**
+ * A complete mode replacement. The native material contract treats
+ * `material` as a whole replacement, so both modes and every field are
+ * present whenever the replacement is active.
+ */
+export interface MaterialModeControls {
+  panelAlpha: number;
+  borderAlpha: number;
+  blur: string;
+  saturation: number;
+  reducedTransparency: MaterialReducedTransparency;
+}
+
+export interface CompleteMaterialReplacement {
+  light: MaterialModeControls;
+  dark: MaterialModeControls;
+}
+
+/** A present empty object deliberately clears authored material leaves. */
+export interface EmptyMaterialReplacement {
+  light?: never;
+  dark?: never;
+}
+
+export interface MaterialControls {
+  material?: CompleteMaterialReplacement | EmptyMaterialReplacement;
+  solidFallback: "source-tint";
+}
+
+export interface MaterialPreviewDigests {
+  baseInputDigest: string;
+  baseOutputDigest: string;
+  baseReportDigest: string;
+  materialInputDigest?: string | null;
+  materialSidecarOutputDigest?: string | null;
+  materialDescriptorDigest?: string | null;
+  materialCssOutputDigest?: string | null;
+}
+
+export interface MaterialPreviewVerification {
+  verificationStatus: "verified" | "transformed";
+  isTransformed: boolean;
+  sourceProfileSha256: string;
+  canonicalProfileSha256: string;
+  canonicalDigest: string;
+  originalSourceProfileSha256: string;
+  parentSourceProfileSha256?: string | null;
+}
+
+export interface MaterialPreviewDiagnostic {
+  code: "MATERIAL_SIDECAR_COMPILED" | "MATERIAL_SIDECAR_OMITTED";
+  severity: "info";
+}
+
+export type MaterialCompileErrorCode =
+  | "REQUEST_REJECTED"
+  | "SOURCE_REJECTED"
+  | "API_UNAVAILABLE"
+  | "COMPILATION_REJECTED"
+  | "INTERNAL_FAILURE";
+
+export interface MaterialPreview {
+  schemaVersion: "tfss.studio-material-preview-v1";
+  baseCss: string;
+  materialCss?: string | null;
+  materialSchemaVersion?: "tfss.material-v1" | null;
+  digests: MaterialPreviewDigests;
+  verification: MaterialPreviewVerification;
+  diagnostics: MaterialPreviewDiagnostic[];
+}
+
+export interface AppThemeMaterialCompileResult {
+  schemaVersion: "tfss.studio-material-compile-v1";
+  status: "success" | "error";
+  valid: boolean;
+  uiRevision: number;
+  preview?: MaterialPreview | null;
+  errorCode?: MaterialCompileErrorCode;
+  error?: string;
+  details: readonly [];
+}
+
 export interface AppThemeBridge {
   getStatus(): Promise<AppThemeStatus>;
   compile(spec: any, uiRevision?: number): Promise<AppThemeCompileResult>;
   pairedCompile(profile: PairedProfile, uiRevision?: number): Promise<PairedCompileResult>;
+  pairedMaterialCompile(
+    documentId: string,
+    controls: MaterialControls,
+    uiRevision?: number,
+  ): Promise<AppThemeMaterialCompileResult>;
   openProfile(): Promise<AppThemeOpenProfileResponse>;
   saveProfile(request: AppThemeSaveProfileRequest): Promise<AppThemeSaveProfileResponse>;
   exportPackage(

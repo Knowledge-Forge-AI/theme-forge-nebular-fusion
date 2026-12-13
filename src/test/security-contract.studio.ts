@@ -294,6 +294,7 @@ describe("Studio package and authority isolation", () => {
       "studio_app_theme_compile",
       "studio_app_theme_paired_compile",
       "studio_app_theme_paired_compile_v2",
+      "studio_app_theme_paired_material_compile",
       "studio_app_theme_open_profile",
       "studio_app_theme_save_profile",
       "studio_app_theme_save_profile_v2",

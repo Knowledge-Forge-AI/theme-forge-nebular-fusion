@@ -1424,16 +1424,17 @@ fn tfnc13_payload_closure_authentication_verifies_manifest_and_transitive_module
     ] {
         std::fs::copy(real_payload.join(top), fake_payload_dir.join(top))?;
     }
-    for sub in ["dist", "dist/paired-v2"] {
-        for entry in std::fs::read_dir(real_payload.join(sub))? {
+    // Copy the whole dist tree: 0.4.0 also ships nested vendor directories.
+    let mut pending = vec![std::path::PathBuf::from("dist")];
+    while let Some(sub) = pending.pop() {
+        std::fs::create_dir_all(fake_payload_dir.join(&sub))?;
+        for entry in std::fs::read_dir(real_payload.join(&sub))? {
             let p = entry?.path();
-            if p.is_file() {
-                std::fs::copy(
-                    &p,
-                    fake_payload_dir
-                        .join(sub)
-                        .join(p.file_name().ok_or("missing name")?),
-                )?;
+            let name = p.file_name().ok_or("missing name")?;
+            if p.is_dir() {
+                pending.push(sub.join(name));
+            } else if p.is_file() {
+                std::fs::copy(&p, fake_payload_dir.join(&sub).join(name))?;
             }
         }
     }

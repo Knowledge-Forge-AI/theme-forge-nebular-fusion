@@ -357,6 +357,51 @@ body {
   color: var(--muted-foreground);
   margin-right: auto;
 }
+
+/* Opt-in material surfaces. Surface alpha never fades text or controls. */
+:root[data-tf-material-preview] body {
+  background-image: repeating-linear-gradient(135deg,
+    transparent 0, transparent 16px,
+    color-mix(in srgb, var(--primary) 14%, transparent) 16px,
+    color-mix(in srgb, var(--primary) 14%, transparent) 32px);
+}
+
+:root[data-tf-material-preview] [data-slot="card"]:not([data-slot="card"] [data-slot="card"]) {
+  background-color: var(--tfss-material-panel-solid, var(--card));
+  border-color: var(--tfss-material-border-solid, var(--border));
+  /* Do not paint a panel fill underneath its independently translucent border. */
+  background-clip: padding-box;
+  -webkit-backdrop-filter: blur(var(--tfss-material-blur, 0px)) saturate(var(--tfss-material-saturation, 1));
+  backdrop-filter: blur(var(--tfss-material-blur, 0px)) saturate(var(--tfss-material-saturation, 1));
+}
+
+/* Nested demo surfaces reveal the one outer tint; do not stack tint/blur or
+   override the consumer card's authored border. Tabs are already transparent. */
+:root[data-tf-material-preview] [data-slot="card"] [data-slot="card"] {
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@supports (background-color: color-mix(in srgb, red 50%, transparent)) {
+  :root[data-tf-material-preview] [data-slot="card"]:not([data-slot="card"] [data-slot="card"]) {
+    background-color: color-mix(in srgb,
+      var(--tfss-material-panel-tint, var(--card)) calc(var(--tfss-material-panel-alpha, 1) * 100%), transparent);
+    border-color: color-mix(in srgb,
+      var(--tfss-material-border-tint, var(--border)) calc(var(--tfss-material-border-alpha, 1) * 100%), transparent);
+  }
+}
+
+@media (forced-colors: active) {
+  :root[data-tf-material-preview] body { background-image: none; }
+  :root[data-tf-material-preview] [data-slot="card"]:not([data-slot="card"] [data-slot="card"]) {
+    background-color: Canvas;
+    border-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 `;
 
   const jsContent = `// Constructable stylesheet injection (CSP compliant, no unsafe-inline required)
@@ -378,6 +423,7 @@ body {
       var contextId = event.data.contextId;
       var frameId = event.data.frameId;
       if (!safeRevision(revision) || (mode !== "light" && mode !== "dark") || !boundedIdentity(contextId) || !boundedIdentity(frameId)) return;
+      var materialPreview = event.data.materialPreview === true;
       if (revision < lastAppliedRevision) return;
 
       document.documentElement.classList.toggle("dark", mode === "dark");
@@ -396,6 +442,8 @@ body {
           }
         } catch (e) { applied = false; }
       }
+
+      document.documentElement.toggleAttribute("data-tf-material-preview", applied && materialPreview);
 
       if (applied && event.source && typeof event.source.postMessage === "function") {
         try {
@@ -423,6 +471,7 @@ body {
             contextId: contextId,
             frameId: frameId,
             computedPrimary: computedPrimary,
+            materialActive: materialPreview,
             computedBackground: computedBg,
           }, "*");
         } catch (e) {}

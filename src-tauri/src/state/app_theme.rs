@@ -26,12 +26,13 @@ use crate::app_theme::paired_v2_packets::{
 use crate::app_theme::runner::{AppThemeRunner, COMPILER_VERSION, MAX_PROFILE_DOCUMENT_BYTES};
 use crate::app_theme::types::{
     AdapterBindDocumentResponse, AppThemeCompileRequest, AppThemeCompileResponse,
-    AppThemeExportResponse, AppThemeOpenProfileResponse, AppThemeOpenedDocument,
-    AppThemePairedCompileRequest, AppThemePairedCompileResponse, AppThemeSaveProfileRequest,
-    AppThemeSaveProfileResponse, AppThemeStatus, OwnerBindingInputOrigin, OwnerBindingRecord,
-    PairedProfileDto, PairedProfileV2DocumentDto, ProfileDocumentSchemaVersion, ProfileSaveMode,
-    ProfileSemanticStatus, ProfileVerificationStatus, ThemeSpecificationDto,
-    sanitize_untrusted_text,
+    AppThemeExportResponse, AppThemeMaterialPreviewDto, AppThemeOpenProfileResponse,
+    AppThemeOpenedDocument, AppThemePairedCompileRequest, AppThemePairedCompileResponse,
+    AppThemePairedMaterialCompileRequest, AppThemePairedMaterialCompileResponse,
+    AppThemeSaveProfileRequest, AppThemeSaveProfileResponse, AppThemeStatus,
+    OwnerBindingInputOrigin, OwnerBindingRecord, PairedProfileDto, PairedProfileV2DocumentDto,
+    ProfileDocumentSchemaVersion, ProfileSaveMode, ProfileSemanticStatus,
+    ProfileVerificationStatus, ThemeSpecificationDto, sanitize_untrusted_text,
 };
 use crate::design_evidence::publish_paired_selected_bytes;
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
@@ -1060,6 +1061,55 @@ fn stale_compile_response(ui_revision: u64) -> AppThemeCompileResponse {
     }
 }
 
+fn stale_material_response(ui_revision: u64) -> AppThemePairedMaterialCompileResponse {
+    AppThemePairedMaterialCompileResponse {
+        status: "stale".to_owned(),
+        valid: false,
+        ui_revision,
+        details: vec![],
+        schema_version: "tfss.studio-material-compile-v1".to_owned(),
+        preview: None,
+        error_code: Some("STALE_REVISION".to_owned()),
+        error: Some("Stale revision rejected".to_owned()),
+    }
+}
+
+fn material_custody_is_verified(custody: &ProfileDocumentCustody) -> bool {
+    custody.schema_version == ProfileDocumentSchemaVersion::PairedProfileV2
+        && custody.semantic == ProfileSemanticStatus::Validated
+        && custody.verification_status == ProfileVerificationStatus::Verified
+        && !custody.is_transformed
+        && custody.v2_profile.is_some()
+        && custody.canonical_digest.is_some()
+        && custody.owner_binding.as_ref().is_some_and(|binding| {
+            binding.input_origin == OwnerBindingInputOrigin::SourceBytes
+                && binding.raw_source_sha256 == custody.raw_source_sha256
+                && binding.verification_status == ProfileVerificationStatus::Verified
+                && !binding.is_transformed
+                && binding.parent_source_sha256.is_none()
+                && binding.canonical_digest.as_ref() == custody.canonical_digest.as_ref()
+                && binding.byte_length == custody.raw_bytes.len() as u64
+        })
+}
+
+fn material_preview_matches_custody(
+    preview: &AppThemeMaterialPreviewDto,
+    raw_source_sha256: &str,
+    canonical_digest: &str,
+) -> bool {
+    let verification = &preview.verification;
+    if verification.original_source_profile_sha256 != raw_source_sha256 {
+        return false;
+    }
+    if verification.is_transformed {
+        verification.parent_source_profile_sha256.as_deref() == Some(raw_source_sha256)
+    } else {
+        verification.source_profile_sha256 == raw_source_sha256
+            && verification.canonical_digest == canonical_digest
+            && verification.parent_source_profile_sha256.is_none()
+    }
+}
+
 impl AppThemeState {
     pub fn new(runner: AppThemeRunner) -> Self {
         let nanos = SystemTime::now()
@@ -1987,6 +2037,85 @@ impl AppThemeState {
         Ok(response)
     }
 
+    pub fn paired_material_compile(
+        &self,
+        request: AppThemePairedMaterialCompileRequest,
+    ) -> StudioResult<AppThemePairedMaterialCompileResponse> {
+        if !request.controls.is_valid() {
+            return Err(StudioCommandError::new(StudioReasonCode::ProtocolInvalid));
+        }
+
+        let (runner, raw_bytes, raw_source_sha256, canonical_digest, req_rev) = {
+            let mut session = self.lock()?;
+            let req_rev = request
+                .ui_revision
+                .unwrap_or_else(|| session.latest_revision.saturating_add(1));
+            if req_rev < session.latest_revision {
+                return Ok(stale_material_response(req_rev));
+            }
+            let custody = session
+                .active_document
+                .as_ref()
+                .ok_or_else(|| StudioCommandError::new(StudioReasonCode::ContextInvalid))?;
+            if custody.document_id != request.document_id || !material_custody_is_verified(custody)
+            {
+                return Err(StudioCommandError::new(StudioReasonCode::ContextInvalid));
+            }
+            if custody.raw_bytes.len() > MAX_PROFILE_DOCUMENT_BYTES
+                || sha256_hex(&custody.raw_bytes) != custody.raw_source_sha256
+            {
+                return Err(StudioCommandError::new(StudioReasonCode::DigestMismatch));
+            }
+            let canonical_digest = custody
+                .canonical_digest
+                .clone()
+                .ok_or_else(|| StudioCommandError::new(StudioReasonCode::ContextInvalid))?;
+            let runner = session.runner.clone();
+            let raw_bytes = custody.raw_bytes.clone();
+            let raw_source_sha256 = custody.raw_source_sha256.clone();
+            session.latest_revision = req_rev;
+            (
+                runner,
+                raw_bytes,
+                raw_source_sha256,
+                canonical_digest,
+                req_rev,
+            )
+        };
+
+        let response =
+            runner.paired_material_compile(&raw_bytes, request.controls, Some(req_rev))?;
+
+        let current = {
+            let session = self.lock()?;
+            session.latest_revision == req_rev
+                && session.active_document.as_ref().is_some_and(|custody| {
+                    custody.document_id == request.document_id
+                        && custody.raw_source_sha256 == raw_source_sha256
+                        && custody.canonical_digest.as_deref() == Some(canonical_digest.as_str())
+                        && sha256_hex(&custody.raw_bytes) == raw_source_sha256
+                })
+        };
+        if !current {
+            return Ok(stale_material_response(req_rev));
+        }
+        if response.status == "success"
+            && (!response.valid
+                || response.preview.as_ref().is_none_or(|preview| {
+                    !material_preview_matches_custody(
+                        preview,
+                        &raw_source_sha256,
+                        &canonical_digest,
+                    )
+                }))
+        {
+            return Err(StudioCommandError::new(
+                StudioReasonCode::SidecarProtocolInvalid,
+            ));
+        }
+        Ok(response)
+    }
+
     pub fn begin_open(&self) -> StudioResult<u64> {
         let mut session = self.lock()?;
         session.runner.cancel_paired_v2();
@@ -2461,5 +2590,109 @@ mod writer_mode_tests {
             })
         }));
         assert!(fs::remove_dir_all(directory).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod material_state_tests {
+    use super::*;
+    use crate::app_theme::types::{
+        ColorModeTokensV2Dto, ColorSurfacesInteractionsV2Dto, MaterialDiagnosticDto,
+        MaterialDigestSummaryDto, MaterialVerificationSummaryDto,
+    };
+
+    fn verified_v2_custody() -> ProfileDocumentCustody {
+        let raw_bytes = br#"{"schemaVersion":"tf-paired-profile-v2"}"#.to_vec();
+        let raw_source_sha256 = sha256_hex(&raw_bytes);
+        let canonical_digest = "b".repeat(64);
+        let mut document = ProfileDocumentCustody::from_source(
+            FileSourceMeta::new(PathBuf::from("profile.json"), raw_bytes.clone(), None),
+            ProfileDocumentSchemaVersion::PairedProfileV2,
+            ProfileVerificationStatus::Verified,
+            ProfileSemanticStatus::Validated,
+            false,
+        );
+        document.document_id = "tfsb-profile-doc-test".to_owned();
+        document.canonical_digest = Some(canonical_digest.clone());
+        document.v2_profile = Some(Box::new(PairedProfileV2DocumentDto {
+            schema_version: "tf-paired-profile-v2".to_owned(),
+            name: "Test".to_owned(),
+            version: "1.0.0".to_owned(),
+            color: ColorSurfacesInteractionsV2Dto {
+                light: ColorModeTokensV2Dto::default(),
+                dark: ColorModeTokensV2Dto::default(),
+            },
+            ..PairedProfileV2DocumentDto::default()
+        }));
+        document.owner_binding = Some(OwnerBindingRecord {
+            input_origin: OwnerBindingInputOrigin::SourceBytes,
+            raw_source_sha256: raw_source_sha256.clone(),
+            verification_status: ProfileVerificationStatus::Verified,
+            is_transformed: false,
+            byte_length: raw_bytes.len() as u64,
+            normalized_sha256: None,
+            canonical_digest: Some(canonical_digest),
+            parent_source_sha256: None,
+        });
+        document
+    }
+
+    fn preview_for(document: &ProfileDocumentCustody) -> AppThemeMaterialPreviewDto {
+        let raw = document.raw_source_sha256.clone();
+        let canonical = document.canonical_digest.clone().unwrap_or_default();
+        AppThemeMaterialPreviewDto {
+            schema_version: "tfss.studio-material-preview-v1".to_owned(),
+            base_css: ":root {}".to_owned(),
+            material_css: None,
+            material_schema_version: None,
+            digests: MaterialDigestSummaryDto {
+                base_input_digest: "c".repeat(64),
+                base_output_digest: "d".repeat(64),
+                base_report_digest: "e".repeat(64),
+                material_input_digest: None,
+                material_sidecar_output_digest: None,
+                material_descriptor_digest: None,
+                material_css_output_digest: None,
+            },
+            verification: MaterialVerificationSummaryDto {
+                verification_status: ProfileVerificationStatus::Verified,
+                is_transformed: false,
+                source_profile_sha256: raw.clone(),
+                canonical_profile_sha256: "f".repeat(64),
+                canonical_digest: canonical,
+                original_source_profile_sha256: raw,
+                parent_source_profile_sha256: None,
+            },
+            diagnostics: vec![MaterialDiagnosticDto {
+                code: "MATERIAL_SIDECAR_OMITTED".to_owned(),
+                severity: "info".to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn material_custody_requires_verified_v2_source_binding() {
+        let mut document = verified_v2_custody();
+        assert!(material_custody_is_verified(&document));
+        document.verification_status = ProfileVerificationStatus::Transformed;
+        assert!(!material_custody_is_verified(&document));
+    }
+
+    #[test]
+    fn material_preview_must_retain_original_source_lineage() {
+        let document = verified_v2_custody();
+        let preview = preview_for(&document);
+        assert!(material_preview_matches_custody(
+            &preview,
+            &document.raw_source_sha256,
+            document.canonical_digest.as_deref().unwrap_or_default(),
+        ));
+        let mut forged = preview;
+        forged.verification.original_source_profile_sha256 = "a".repeat(64);
+        assert!(!material_preview_matches_custody(
+            &forged,
+            &document.raw_source_sha256,
+            document.canonical_digest.as_deref().unwrap_or_default(),
+        ));
     }
 }

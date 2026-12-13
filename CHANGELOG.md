@@ -5,6 +5,12 @@
 - Add bounded binary transport for large SVG scenes and PNG previews in the
   illustration workbench. SVG input stays capped at 16,000,000 bytes, and a
   completion receipt is published only after the whole artifact is staged.
+- Add a transient material preview to the Application Theme lab for verified
+  paired-v2 documents: Nebular compiles the opened profile's bytes with a
+  replacement material through Solar Sail's material sidecar and layers the
+  result over the base theme. Saving still writes only the original bytes,
+  and there is no material export yet. Solar Sail is pinned to a locally
+  packed 0.4.0 archive until it is published.
 - Accept an optional framed Scene worker as an explicit build input. Default
   builds keep the stock worker.
 - Support nix-source builds without downstream patches: they can embed the

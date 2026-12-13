@@ -3,21 +3,21 @@
   "target": "aarch64-apple-darwin",
   "package": {
     "name": "@knowledge-forge-ai/theme-forge-solar-sail",
-    "version": "0.3.0",
-    "packageJsonSha256": "7812613701f22cd993ef4c5cffa2a372611cc570ba70b766bf88a64f4627ba88"
+    "version": "0.4.0",
+    "packageJsonSha256": "1a5d89cf40ae1ced06ae3b2ac6e438f351f8e642e97fa665f461bd7c7e1c2b14"
   },
   "binding": {
-    "size": 10170,
-    "sha256": "7248a3f6ac5de65b9e33b28717177b01d5adcb2d673ddaee19e0bec722d4e3fc",
-    "inventoryDigest": "0fdb11c3e4ebd0136e6c260f1a5c7c5626824aaff25ebccdf46545a0417f4676",
-    "memberCount": 63
+    "size": 24973,
+    "sha256": "01ff3d678be284ccbc85093230cb7ffeecba40134fb6882435edf2ded8f891e1",
+    "inventoryDigest": "d7952fa9e94833b3f1b54a64f7fb98f8d7ccb440944d1bcb819669668e59706a",
+    "memberCount": 150
   },
   "provenance": {
     "publishedArchive": {
       "name": "@knowledge-forge-ai/theme-forge-solar-sail",
-      "version": "0.3.0",
-      "size": 110836,
-      "sha256": "65070c3478a1d55476c1b09fbe1dcadfdf7c3d3aa54a154bc9ac9e299411f415"
+      "version": "0.4.0",
+      "size": 178089,
+      "sha256": "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2"
     }
   }
 }
