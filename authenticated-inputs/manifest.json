@@ -1,25 +1,25 @@
 {
   "fileCount": 15,
-  "totalBytes": 6420044,
-  "treeDigest": "18cecef55cb6a37c36b996d29cfc4b82b16b059d038bea2a7c3c36e52172969f",
+  "totalBytes": 6489712,
+  "treeDigest": "afbf95ae2a3f746c3798820f318ed0928387e9bcc2696eee7ffd336be9fab8db",
   "files": [
     {
-      "path": "core-tarball/knowledge-forge-ai-theme-forge-stellar-burst-0.7.0.tgz",
-      "size": 774840,
+      "path": "core-tarball/knowledge-forge-ai-theme-forge-stellar-burst-0.8.0.tgz",
+      "size": 777048,
       "mode": 420,
-      "sha256": "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f"
+      "sha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8"
     },
     {
       "path": "core/package-lock.json",
       "size": 57174,
       "mode": 420,
-      "sha256": "8534f5e5d12eeccbc74d3db2036465d4e6a6eb0b9496c0ff5160da765c9bbdbf"
+      "sha256": "d4d2c6619b7e156bcf1a5244fcc013b303bda33821d8d1a9db771cfaa04f9774"
     },
     {
       "path": "core/package.json",
       "size": 3220,
       "mode": 420,
-      "sha256": "70d69044ba59cd8f92409aa2c28a8f65865880937b54c1bbd04f287f41ce70c4"
+      "sha256": "1c1633b4a8ddaf449df459f94d13545196f661cedf7e17dc48ca5c24efd4893f"
     },
     {
       "path": "loom-binding.json",
@@ -37,7 +37,7 @@
       "path": "publication-manifest.json",
       "size": 2934,
       "mode": 420,
-      "sha256": "cb7bec2f58757c12aec3438ce08b9da127a30e80f642243b1bbf7ef5cc7bbdc4"
+      "sha256": "5a6da3711de55af685c29b14ba1ae9c01b07ae580f6268e91b6ccea56ea7796c"
     },
     {
       "path": "raster-tarball/knowledge-forge-ai-tfsb-raster-resvg-0.0.0-tfsb47f.tgz",
@@ -59,21 +59,21 @@
     },
     {
       "path": "solar-sail-tarball/knowledge-forge-ai-theme-forge-solar-sail-0.4.0.tgz",
-      "size": 178089,
+      "size": 178296,
       "mode": 420,
-      "sha256": "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2"
+      "sha256": "073ece9cb150e44dba4f8e592efa9baa860db41e2be2a16cf56d9fc9f8a62aa7"
     },
     {
       "path": "source-candidate.json",
       "size": 317,
       "mode": 420,
-      "sha256": "b5f8edc7e91dd525f9e01c11fb5f47ab1fc35397626876337435c1a5a7ed9997"
+      "sha256": "c79c55abfbf446d4f986cc8b613f87c3cf8098c36ad6d20ad73f9efa305611b5"
     },
     {
       "path": "stellar-binding.json",
       "size": 8397,
       "mode": 420,
-      "sha256": "1a0446fda5de180c8a664ae8b9a4770ff44e6bc854edfc4d65e2a675a0ee4c43"
+      "sha256": "d561aea8c0d19cb26782c64130bffc5d766eadcb10ff781c445612cdee9ba6cc"
     },
     {
       "path": "tooling-tarball/node-build-types.tgz",

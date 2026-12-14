@@ -38,9 +38,9 @@ const __dirname = dirname(__filename);
 const STUDIO_ROOT = resolve(__dirname, "..");
 
 export const EXPECTED_BURST_NAME = "@knowledge-forge-ai/theme-forge-stellar-burst";
-export const EXPECTED_BURST_VERSION = "0.7.0";
+export const EXPECTED_BURST_VERSION = "0.8.0";
 export const EXPECTED_BURST_SHA256 =
-  "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f";
+  "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8";
 
 export const EXPECTED_LOOM_NAME = "@knowledge-forge-ai/theme-forge-stellar-loom";
 export const EXPECTED_LOOM_VERSION = "0.5.0";

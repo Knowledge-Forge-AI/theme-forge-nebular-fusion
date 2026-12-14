@@ -2,6 +2,10 @@
 
 ## 0.9.0 — Unreleased candidate
 
+- Bind the published engine releases: Theme Forge Stellar Burst 0.8.0 and
+  Solar Sail 0.4.0 from their GitHub Releases, and rebuild the dense Scene
+  worker closure from the released Burst package. The raster companion is
+  unchanged.
 - Add bounded binary transport for large SVG scenes and PNG previews in the
   illustration workbench. SVG input stays capped at 16,000,000 bytes, and a
   completion receipt is published only after the whole artifact is staged.
@@ -9,8 +13,7 @@
   paired-v2 documents: Nebular compiles the opened profile's bytes with a
   replacement material through Solar Sail's material sidecar and layers the
   result over the base theme. Saving still writes only the original bytes,
-  and there is no material export yet. Solar Sail is pinned to a locally
-  packed 0.4.0 archive until it is published.
+  and there is no material export yet.
 - Accept an optional framed Scene worker as an explicit build input. Default
   builds keep the stock worker.
 - Support nix-source builds without downstream patches: they can embed the

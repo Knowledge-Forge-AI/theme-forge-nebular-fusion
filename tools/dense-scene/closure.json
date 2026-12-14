@@ -1,17 +1,17 @@
 {
   "schema": "nebular-dense-scene-closure-v1",
   "archive": {
-    "bytes": 1413151,
-    "sha256": "aedf4b4c9d8a9fc1ff63becbdd418c9cd30014ba6993a30ec7c4166c5c85538a"
+    "bytes": 1413150,
+    "sha256": "2d661e84d8a2902850c19bb5b1320acd8847767fc72106e4fbbe543d849d8cd8"
   },
-  "coreArchiveSha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d",
+  "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "inputs": [
     {
       "key": "core",
       "package": "@knowledge-forge-ai/theme-forge-stellar-burst",
-      "version": "0.7.0",
-      "bytes": 756495,
-      "sha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d"
+      "version": "0.8.0",
+      "bytes": 777048,
+      "sha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8"
     },
     {
       "key": "raster",
@@ -265,7 +265,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",

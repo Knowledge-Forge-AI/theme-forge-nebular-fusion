@@ -4,9 +4,9 @@
     "status": "release-candidate",
     "repository": "Knowledge-Forge-AI/theme-forge-stellar-burst",
     "commit": null,
-    "contentTree": "ccbc4da3f543129b653dcb6be2ea04a0b4c3764a",
+    "contentTree": "258c36e1d38378cffb2f40efb00c7876d67bfe08",
     "sourceMaterializationSha256": null,
-    "packageSha256": "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f"
+    "packageSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8"
   },
   "loom": {
     "status": "release-candidate",

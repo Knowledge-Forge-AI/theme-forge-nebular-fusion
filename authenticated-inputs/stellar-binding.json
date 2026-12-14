@@ -4,18 +4,18 @@
   "product": "theme-forge-nebular-fusion",
   "input": {
     "product": "theme-forge-stellar-burst",
-    "sourceTree": "ccbc4da3f543129b653dcb6be2ea04a0b4c3764a",
+    "sourceTree": "258c36e1d38378cffb2f40efb00c7876d67bfe08",
     "sourceRole": "exact-composition-input",
     "sourceMaterializationSha256": null,
     "publicMergeCommit": null,
     "composedTreeDigest": null,
-    "packageJsonSha256": "70d69044ba59cd8f92409aa2c28a8f65865880937b54c1bbd04f287f41ce70c4",
-    "packageLockSha256": "8534f5e5d12eeccbc74d3db2036465d4e6a6eb0b9496c0ff5160da765c9bbdbf",
+    "packageJsonSha256": "1c1633b4a8ddaf449df459f94d13545196f661cedf7e17dc48ca5c24efd4893f",
+    "packageLockSha256": "d4d2c6619b7e156bcf1a5244fcc013b303bda33821d8d1a9db771cfaa04f9774",
     "supportLock": {
       "path": "package-lock.json",
       "source": "exact-composition-input-tree",
-      "sourceTree": "51cb511c2a3fd73668ba062f03ecc5308ac54667",
-      "sha256": "8534f5e5d12eeccbc74d3db2036465d4e6a6eb0b9496c0ff5160da765c9bbdbf",
+      "sourceTree": "258c36e1d38378cffb2f40efb00c7876d67bfe08",
+      "sha256": "d4d2c6619b7e156bcf1a5244fcc013b303bda33821d8d1a9db771cfaa04f9774",
       "size": 57174,
       "packageJson": "burst-rc-archive:package/package.json",
       "retainedSupportSourceTree": "291e6ccd8ddc4495ce76120536d6f16e2ef054df",
@@ -49,9 +49,9 @@
     "provenance": "exact-private-burst-rc-artifact; standalone-source-qualified"
   },
   "package": {
-    "filename": "knowledge-forge-ai-theme-forge-stellar-burst-0.7.0.tgz",
-    "sha256": "41dafccecea867429b3a3d886d7e667b430db04f4538b23af23aec971a1e325f",
-    "size": 774840
+    "filename": "knowledge-forge-ai-theme-forge-stellar-burst-0.8.0.tgz",
+    "sha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
+    "size": 777048
   },
   "raster": {
     "filename": "knowledge-forge-ai-tfsb-raster-resvg-0.0.0-tfsb47f.tgz",
@@ -183,7 +183,7 @@
     "name": "@knowledge-forge-ai/theme-forge-solar-sail",
     "version": "0.4.0",
     "filename": "knowledge-forge-ai-theme-forge-solar-sail-0.4.0.tgz",
-    "sha256": "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2",
-    "size": 178089
+    "sha256": "073ece9cb150e44dba4f8e592efa9baa860db41e2be2a16cf56d9fc9f8a62aa7",
+    "size": 178296
   }
 }
