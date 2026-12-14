@@ -20,9 +20,9 @@ export const EXPECTED_SOLAR_SAIL_VERSION = "0.4.0";
 export const SUPPORTED_SOLAR_SAIL_VERSIONS = Object.freeze(["0.4.0", "0.3.0", "0.2.1", "0.1.0"]);
 export const EXPECTED_SOLAR_SAIL_INVENTORY_DIGEST = "c59200d0f50e9107148801dda774c4acf7c13a2b204007b871b1e917480aa0df";
 export const ADMITTED_SOLAR_SAIL_ARCHIVE_VERSION = "0.4.0";
-export const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE = 178_089;
+export const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE = 178_296;
 export const ADMITTED_SOLAR_SAIL_ARCHIVE_SHA256 =
-  "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
+  "073ece9cb150e44dba4f8e592efa9baa860db41e2be2a16cf56d9fc9f8a62aa7";
 
 export const SOLAR_SAIL_BINDING_SCHEMA = "tfsb.solar-sail-binding-v1";
 export const SOLAR_SAIL_BUILD_PIN_SCHEMA = "nebular-solar-sail-build-pin-v1";

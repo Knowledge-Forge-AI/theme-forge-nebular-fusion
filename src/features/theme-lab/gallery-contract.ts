@@ -31,7 +31,7 @@ function isCodePresentationConfig(cp: unknown): cp is CodePresentationConfig {
 // ---------------------------------------------------------------------------
 
 export const EXPECTED_ARCHIVE_SHA256 =
-  "4e7a7d436c09ba111f5dca8101876c6e085ad15859d96bab8f728c5669880b5f" as const;
+  "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91" as const;
 
 export const EXPECTED_CONSUMER_LOCK_DIGEST =
   "7c3c03ea0b02f2af883e411ba4500d7ef2951a7bd599e452d3bb91e23a8c9bbf" as const;

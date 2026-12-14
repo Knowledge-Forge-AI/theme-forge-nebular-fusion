@@ -1,9 +1,9 @@
 {
   "schema": "tfsb.nebular-framed-scene-binding-v1",
   "wireProtocol": "dense-frame-v1",
-  "sourceIdentity": "b032210bd063f7d9edb446854b117868665047c0a1676b6e1dc5f581fa5253ee",
-  "manifestSha256": "758090ddc1cf30662759c6aec45eb981f16d78a246852117ce4b6cd532a9dd56",
-  "coreArchiveSha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d",
+  "sourceIdentity": "73686cb52a054b0b4738e20d5099707ee94ff02ae97cb717ec4000a025275f24",
+  "manifestSha256": "e661347fc502b8d8208fe331bb759e1b6ab3e19cfa5be96dafc710531f084ed9",
+  "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "node": {
     "version": "22.23.5",
     "target": "aarch64-apple-darwin",
@@ -231,7 +231,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -531,7 +531,7 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "90650a5bf129b279554ea5d78eec1daf9ff35fead7d55b4efcb2566667cde72f"
+      "sha256": "32a5d8826566c86918da78712fab66c70ac173672ea691de99150c3d39694e13"
     }
   ],
   "inventory": [
@@ -748,7 +748,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -1048,10 +1048,10 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "90650a5bf129b279554ea5d78eec1daf9ff35fead7d55b4efcb2566667cde72f"
+      "sha256": "32a5d8826566c86918da78712fab66c70ac173672ea691de99150c3d39694e13"
     }
   ],
   "fileCount": 103,
   "bytes": 4535756,
-  "sha256": "ebbd9252fa300a1afc29b7153e9081654a45cb72f79baa04f243ad9160da984e"
+  "sha256": "57fcf14f09a1f8a119e34b466efaa0d6b09fdf01806aca9de9741481d2b8ba0d"
 }
