@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — Unreleased candidate
+## 0.9.0 — 2026-12-14
 
 - Bind the published engine releases: Theme Forge Stellar Burst 0.8.0,
   Stellar Loom 0.6.0 and Solar Sail 0.4.0 from their GitHub Releases, and
@@ -15,8 +15,24 @@
   replacement material through Solar Sail's material sidecar and layers the
   result over the base theme. Saving still writes only the original bytes,
   and there is no material export yet.
-- Accept an optional framed Scene worker as an explicit build input. Default
-  builds keep the stock worker.
+- Build Scene with the dense ("framed") worker by default, in source builds
+  and release builds alike. Its closure is built from pinned archives and
+  committed, so builds need no registry access, and each release target has a
+  committed binding the host checks at startup. The stock worker remains in the
+  repository until the first dense release qualifies, then is removed.
+- Keep a Scene's opacity exact across a save and reload.
+- Split a path's contours into separate paths from the Shape Inspector, and
+  suggest contour cuts there. Suggestions are refused while an edit is queued.
+- Edit groups from the Shape Inspector: add, remove and reorder a group's
+  children.
+- Render a compiled scene to a full-size PNG, and export it as WebP. WebP
+  export needs ImageMagick 7, which you install yourself: Nebular looks in
+  the usual Homebrew, MacPorts and Linux locations, or you can choose the
+  `magick` executable. Nix-source builds pin their own ImageMagick and record
+  it in their build inputs.
+- Add the read-only illustration panel over Studio protocol 1.3.
+- Release the reservation of an Open or New scene that fails, so the next
+  attempt is not refused.
 - Support nix-source builds without downstream patches: they can embed the
   build's own native Node runtime, use distribution Rust and Tauri CLI, and
   prepare resources with the maintained `tools/source-prepare-resources.mjs` command.
