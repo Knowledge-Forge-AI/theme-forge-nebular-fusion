@@ -731,7 +731,8 @@ fn verify_manifest(
         || manifest.core.name != "@knowledge-forge-ai/theme-forge-stellar-burst"
         || (manifest.core.version != "0.5.0"
             && manifest.core.version != "0.6.1"
-            && manifest.core.version != "0.7.0")
+            && manifest.core.version != "0.7.0"
+            && manifest.core.version != "0.8.0")
         || !valid_hex(&manifest.source.actual_input_digest, 64)
     {
         return Err(io::Error::other("manifest identity"));
@@ -748,7 +749,9 @@ fn verify_manifest(
             || manifest.native.backend != "native-addon-posix-openat-v1"
             || manifest.native.abi != 1
             || manifest.runtime.mode != 0o755
-            || (manifest.core.version != "0.6.1" && manifest.core.version != "0.7.0")
+            || (manifest.core.version != "0.6.1"
+                && manifest.core.version != "0.7.0"
+                && manifest.core.version != "0.8.0")
         {
             return Err(io::Error::other("manifest identity"));
         }
