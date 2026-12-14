@@ -85,8 +85,8 @@ export async function preparePreviewBuild({ previewRoot, previewModules, expecte
 }
 
 export const EXPECTED_LOOM_NAME = "@knowledge-forge-ai/theme-forge-stellar-loom";
-export const EXPECTED_LOOM_VERSION = "0.5.0";
-export const SUPPORTED_LOOM_VERSIONS = ["0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.1", "0.1.0"];
+export const EXPECTED_LOOM_VERSION = "0.6.0";
+export const SUPPORTED_LOOM_VERSIONS = ["0.6.0", "0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.1", "0.1.0"];
 const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 
 export const FIXED_97_INVENTORY = Object.freeze([
@@ -198,6 +198,41 @@ export const FIXED_101_INVENTORY = Object.freeze([
   "dist/syntax/palette.js",
   "dist/syntax/tabs.js",
   "dist/syntax/types.js",
+].sort(order));
+
+/** Loom 0.6.0: the 101 executables plus the feature modules and the vendored Odysseus copy. */
+export const FIXED_131_INVENTORY = Object.freeze([
+  ...FIXED_101_INVENTORY,
+  "dist/features/colors.js",
+  "dist/features/editor.js",
+  "dist/features/index.js",
+  "dist/features/math.js",
+  "dist/features/scopes.js",
+  "dist/features/types.js",
+  "dist/features/validator.js",
+  "dist/vendor/odysseus/agpl-text.js",
+  "dist/vendor/odysseus/application-colors.js",
+  "dist/vendor/odysseus/canonical.js",
+  "dist/vendor/odysseus/color-mix.js",
+  "dist/vendor/odysseus/color.js",
+  "dist/vendor/odysseus/css-custom-properties.js",
+  "dist/vendor/odysseus/editor-module.js",
+  "dist/vendor/odysseus/editor-theme.js",
+  "dist/vendor/odysseus/font-stack.js",
+  "dist/vendor/odysseus/index.js",
+  "dist/vendor/odysseus/input-safety.js",
+  "dist/vendor/odysseus/legal.js",
+  "dist/vendor/odysseus/math-render.js",
+  "dist/vendor/odysseus/math-theme.js",
+  "dist/vendor/odysseus/member-path.js",
+  "dist/vendor/odysseus/paired-v2/canonical.js",
+  "dist/vendor/odysseus/paired-v2/errors.js",
+  "dist/vendor/odysseus/paired-v2/index.js",
+  "dist/vendor/odysseus/paired-v2/normalize.js",
+  "dist/vendor/odysseus/paired-v2/types.js",
+  "dist/vendor/odysseus/paired-v2/validator.js",
+  "dist/vendor/odysseus/syntax-palette.js",
+  "dist/vendor/odysseus/temml-assets.js",
 ].sort(order));
 
 /** @param {unknown} value @returns {string} */
@@ -353,7 +388,7 @@ export async function authenticateCatalogEvidence(packageRoot, expectedCatalogEv
     throw new Error(`Loom package catalog build evidence SHA-256 mismatch. Expected: ${expectedCatalogEvidence.sha256}, Actual: ${actualEvidenceSha256}`);
   }
 
-  // Exact fixed inventory verification (97 for 0.2.0/0.1.1, 101 for 0.3.0)
+  // Exact fixed inventory verification (97 for 0.2.0/0.1.1, 101 for 0.3.0–0.5.0, 131 for 0.6.0)
   let pkgVersion;
   try {
     /** @type {LoomPackageManifest} */
@@ -365,7 +400,8 @@ export async function authenticateCatalogEvidence(packageRoot, expectedCatalogEv
   if (!pkgVersion) {
     throw new Error(`package.json in ${packageRoot} lacks a valid version`);
   }
-  const expectedInventory = (pkgVersion === "0.5.0" || pkgVersion === "0.4.0" || pkgVersion === "0.3.0") ? FIXED_101_INVENTORY : FIXED_97_INVENTORY;
+  const expectedInventory = pkgVersion === "0.6.0" ? FIXED_131_INVENTORY
+    : (pkgVersion === "0.5.0" || pkgVersion === "0.4.0" || pkgVersion === "0.3.0") ? FIXED_101_INVENTORY : FIXED_97_INVENTORY;
   const expectedSorted = [...expectedInventory].sort(order);
   if (evidence.members.length !== expectedSorted.length) {
     throw new Error(`Loom package catalog build evidence member count mismatch: expected ${expectedSorted.length}, got ${evidence.members.length}`);
@@ -399,13 +435,13 @@ export async function authenticateCatalogEvidence(packageRoot, expectedCatalogEv
 
   const manifestPathsSorted = evidence.members.map((/** @type {CatalogMember} */ m) => m.path).sort(order);
   if (canonical(manifestPathsSorted) !== canonical(expectedSorted)) {
-    throw new Error("Loom package catalog build evidence members mismatch fixed 97 inventory");
+    throw new Error("Loom package catalog build evidence members mismatch the fixed inventory");
   }
 
   // Confine executable files: no unexpected extra executable files on disk in dist/ or bin/
   const actualExecutableFiles = [...jsInventory(packageRoot, "dist"), ...jsInventory(packageRoot, "bin")].sort(order);
   if (canonical(actualExecutableFiles) !== canonical(expectedSorted)) {
-    throw new Error("Loom package executable file inventory on disk does not match fixed 97 inventory (unexpected extra or missing files)");
+    throw new Error("Loom package executable file inventory on disk does not match the fixed inventory (unexpected extra or missing files)");
   }
 
   // Recompute official executable identity digest matching Loom source

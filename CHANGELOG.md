@@ -2,10 +2,11 @@
 
 ## 0.9.0 — Unreleased candidate
 
-- Bind the published engine releases: Theme Forge Stellar Burst 0.8.0 and
-  Solar Sail 0.4.0 from their GitHub Releases, and rebuild the dense Scene
-  worker closure from the released Burst package. The raster companion is
-  unchanged.
+- Bind the published engine releases: Theme Forge Stellar Burst 0.8.0,
+  Stellar Loom 0.6.0 and Solar Sail 0.4.0 from their GitHub Releases, and
+  rebuild the dense Scene worker closure from the released Burst package. The
+  raster companion is unchanged. Theme Lab now runs Loom 0.6.0, so exchange
+  packets record compiler version 0.6.0.
 - Add bounded binary transport for large SVG scenes and PNG previews in the
   illustration workbench. SVG input stays capped at 16,000,000 bytes, and a
   completion receipt is published only after the whole artifact is staged.

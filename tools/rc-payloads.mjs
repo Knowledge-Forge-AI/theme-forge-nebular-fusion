@@ -7,7 +7,7 @@
  * 1. Consumes exact, authenticated Burst 0.7.0 and Loom 0.5.0 RC tarball artifacts.
  * 2. Deterministically produces the closed Scene payload archive (bit-identical across runs).
  * 3. Maintains Scene Workbench v1 payload-binding.json (62 files, capability 0.5-development, metadataVersion 0.7.0).
- * 4. Maintains Theme Lab v2 payload-binding.json (335 files, exact Loom 0.5.0 archive digest and members).
+ * 4. Maintains Theme Lab v2 payload-binding.json (425 files, exact Loom 0.6.0 archive digest and members).
  * 5. Updates gallery-contract.ts EXPECTED_ARCHIVE_SHA256 while strictly preserving the 37-field structural inventory.
  * 6. Emits heavy archives and execution receipt to designated output directory.
  */
@@ -43,9 +43,9 @@ export const EXPECTED_BURST_SHA256 =
   "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8";
 
 export const EXPECTED_LOOM_NAME = "@knowledge-forge-ai/theme-forge-stellar-loom";
-export const EXPECTED_LOOM_VERSION = "0.5.0";
+export const EXPECTED_LOOM_VERSION = "0.6.0";
 export const EXPECTED_LOOM_SHA256 =
-  "4e7a7d436c09ba111f5dca8101876c6e085ad15859d96bab8f728c5669880b5f";
+  "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91";
 
 import {
   EXPECTED_NODE_VERSION,
@@ -557,8 +557,8 @@ export async function inspectLoomRcArtifact(options) {
     }
     await walk(pkgRoot);
 
-    if (files.length !== 335) {
-      throw new Error(`Expected exactly 335 files in Loom 0.5.0 payload binding inventory, got ${files.length}`);
+    if (files.length !== 425) {
+      throw new Error(`Expected exactly 425 files in Loom 0.6.0 payload binding inventory, got ${files.length}`);
     }
 
     const existingThemeLabBinding = JSON.parse(

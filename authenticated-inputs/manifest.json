@@ -1,7 +1,7 @@
 {
   "fileCount": 15,
-  "totalBytes": 6489712,
-  "treeDigest": "afbf95ae2a3f746c3798820f318ed0928387e9bcc2696eee7ffd336be9fab8db",
+  "totalBytes": 6571631,
+  "treeDigest": "68e205ff04594f0f0eadef6c38d966e2270ae3a6d1a7b3869a43e6107905c7b2",
   "files": [
     {
       "path": "core-tarball/knowledge-forge-ai-theme-forge-stellar-burst-0.8.0.tgz",
@@ -25,19 +25,19 @@
       "path": "loom-binding.json",
       "size": 2496,
       "mode": 420,
-      "sha256": "0c3ce971f5e4ac149c630ad01629c776fde350b3f20c02df19f4dffb8337ac2e"
+      "sha256": "a542067ff267b97dd8b2e0a4fece43aedf7c3c87ce6b87dc127390122833cece"
     },
     {
-      "path": "loom-tarball/knowledge-forge-ai-theme-forge-stellar-loom-0.5.0.tgz",
-      "size": 272836,
+      "path": "loom-tarball/knowledge-forge-ai-theme-forge-stellar-loom-0.6.0.tgz",
+      "size": 354755,
       "mode": 420,
-      "sha256": "4e7a7d436c09ba111f5dca8101876c6e085ad15859d96bab8f728c5669880b5f"
+      "sha256": "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91"
     },
     {
       "path": "publication-manifest.json",
       "size": 2934,
       "mode": 420,
-      "sha256": "5a6da3711de55af685c29b14ba1ae9c01b07ae580f6268e91b6ccea56ea7796c"
+      "sha256": "7341ae00d146469ed6e0ba24effbafd461ffbe060f11c2191d32d8a84c11eb96"
     },
     {
       "path": "raster-tarball/knowledge-forge-ai-tfsb-raster-resvg-0.0.0-tfsb47f.tgz",
@@ -73,7 +73,7 @@
       "path": "stellar-binding.json",
       "size": 8397,
       "mode": 420,
-      "sha256": "d561aea8c0d19cb26782c64130bffc5d766eadcb10ff781c445612cdee9ba6cc"
+      "sha256": "88e33126ea66ada6657b132f286d588dead70822e97c20f240b5a5f0cfc65a8f"
     },
     {
       "path": "tooling-tarball/node-build-types.tgz",
