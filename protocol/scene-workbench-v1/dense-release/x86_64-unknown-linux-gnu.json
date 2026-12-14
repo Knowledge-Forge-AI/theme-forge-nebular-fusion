@@ -1,9 +1,9 @@
 {
   "schema": "tfsb.nebular-framed-scene-binding-v1",
   "wireProtocol": "dense-frame-v1",
-  "sourceIdentity": "b032210bd063f7d9edb446854b117868665047c0a1676b6e1dc5f581fa5253ee",
-  "manifestSha256": "b7a6ec64b2ffcf8c08abecabd22abf8e4bb3a7d238ba44e3c77b831120b60696",
-  "coreArchiveSha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d",
+  "sourceIdentity": "73686cb52a054b0b4738e20d5099707ee94ff02ae97cb717ec4000a025275f24",
+  "manifestSha256": "16ed31d9f53cdc0940f6a6cdf40efb569abe51f815ba074e1a99b97825fdf5d4",
+  "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "node": {
     "version": "22.23.5",
     "target": "x86_64-unknown-linux-gnu",
@@ -231,7 +231,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -531,7 +531,7 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "28a434601c616117ef6fabdec86674998fba995af9e0cd707419eaf61b6387ca"
+      "sha256": "02c47a14c0c36064437d312de9736a5baa35db0d3ad25cd7a989b7a672bb881c"
     }
   ],
   "inventory": [
@@ -748,7 +748,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -1048,10 +1048,10 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "28a434601c616117ef6fabdec86674998fba995af9e0cd707419eaf61b6387ca"
+      "sha256": "02c47a14c0c36064437d312de9736a5baa35db0d3ad25cd7a989b7a672bb881c"
     }
   ],
   "fileCount": 103,
   "bytes": 4535756,
-  "sha256": "751ba6f6b5dcbb1aa9206da5b2943a2f7bfadbf618b29c52eb5cd4dee9437af2"
+  "sha256": "83df2a7ffce39f41309cd6495b1ed5876d41142253c71132979a339fd662d25d"
 }
