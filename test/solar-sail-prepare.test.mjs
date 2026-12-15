@@ -138,7 +138,7 @@ describe("solar-sail-prepare candidate authentication and cryptographic binding"
     expect(binding1.inventoryDigest).not.toBe(binding2.inventoryDigest);
   });
 
-  const EXPECTED_SOLAR_SAIL_TARBALL_SHA256 = "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
+  const EXPECTED_SOLAR_SAIL_TARBALL_SHA256 = "073ece9cb150e44dba4f8e592efa9baa860db41e2be2a16cf56d9fc9f8a62aa7";
 
   function findCandidateTarball() {
     const currentStudioRoot = resolve(__dirname, "..");

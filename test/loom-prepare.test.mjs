@@ -12,6 +12,7 @@ import {
   SUPPORTED_LOOM_VERSIONS,
   FIXED_97_INVENTORY,
   FIXED_101_INVENTORY,
+  FIXED_131_INVENTORY,
   authenticateCatalogEvidence,
   prepareLoom,
   preparePreviewBuild,
@@ -48,7 +49,8 @@ describe("loom-prepare catalog evidence authentication", () => {
     await mkdir(join(pkgRoot, "bin"), { recursive: true });
 
     const members = [];
-    const inventory = options.inventory ?? (options.version === "0.2.0" ? FIXED_97_INVENTORY : FIXED_101_INVENTORY);
+    const version = options.version ?? EXPECTED_LOOM_VERSION;
+    const inventory = options.inventory ?? (version === "0.2.0" ? FIXED_97_INVENTORY : version === "0.6.0" ? FIXED_131_INVENTORY : FIXED_101_INVENTORY);
     for (const relPath of inventory) {
       const content = `// ${relPath}\nexport const id = ${JSON.stringify(relPath)};\n`;
       const m = createMember(relPath, content);
@@ -93,7 +95,8 @@ describe("loom-prepare catalog evidence authentication", () => {
 
   it("exports expected current candidate identities and inventories", () => {
     expect(EXPECTED_LOOM_NAME).toBe("@knowledge-forge-ai/theme-forge-stellar-loom");
-    expect(EXPECTED_LOOM_VERSION).toBe("0.5.0");
+    expect(EXPECTED_LOOM_VERSION).toBe("0.6.0");
+    expect(SUPPORTED_LOOM_VERSIONS).toContain("0.6.0");
     expect(SUPPORTED_LOOM_VERSIONS).toContain("0.5.0");
     expect(SUPPORTED_LOOM_VERSIONS).toContain("0.4.0");
     expect(SUPPORTED_LOOM_VERSIONS).toContain("0.3.0");
@@ -102,6 +105,8 @@ describe("loom-prepare catalog evidence authentication", () => {
     expect(SUPPORTED_LOOM_VERSIONS).toContain("0.1.0");
     expect(FIXED_97_INVENTORY).toHaveLength(97);
     expect(FIXED_101_INVENTORY).toHaveLength(101);
+    expect(FIXED_131_INVENTORY).toHaveLength(131);
+    expect(FIXED_131_INVENTORY).toEqual(expect.arrayContaining([...FIXED_101_INVENTORY]));
   });
 
   it("treats an empty tarball environment as absent across release, fallback, and gallery routes", async () => {
@@ -154,10 +159,10 @@ describe("loom-prepare catalog evidence authentication", () => {
   });
 
   it("rejects an unsupported package-root version before payload admission", async () => {
-    const { pkgRoot } = await setupMockLoomPackage({ version: "0.6.0" });
+    const { pkgRoot } = await setupMockLoomPackage({ version: "0.7.0" });
     const studioRoot = join(tempDir, "unsupported-version-studio");
     await expect(prepareLoom({ studioRoot, packageRoot: pkgRoot, release: true })).rejects.toThrow(
-      /Unsupported Loom version '0.6.0'/
+      /Unsupported Loom version '0.7.0'/
     );
   });
 

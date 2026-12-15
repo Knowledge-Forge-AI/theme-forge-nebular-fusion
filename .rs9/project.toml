@@ -1,0 +1,35 @@
+schema = "rs9.project.v1alpha1"
+
+[project]
+id = "theme-forge-nebular-fusion"
+name = "Theme Forge Nebular Fusion"
+repository = "Knowledge-Forge-AI/theme-forge-nebular-fusion"
+family = "theme-forge"
+summary = "Desktop workbench for Theme Forge brand systems, themes and illustrations"
+
+[license]
+expression = "AGPL-3.0-or-later"
+source = "tagged-repository"
+files = ["LICENSE", "NOTICE"]
+
+[runtime]
+kind = "native"
+
+[desktop]
+command = "tfnf"
+categories = ["Development"]
+
+[desktop.icon]
+source = "tagged-repository"
+path = "src-tauri/icons/icon.png"
+
+[[commands]]
+name = "tfnf"
+interface = "gui"
+
+[[checks]]
+id = "version"
+argv = ["tfnf", "--version"]
+expect-exit = 0
+expect-stdout-contains = "theme-forge-nebular-fusion {version}"
+requires-display = true

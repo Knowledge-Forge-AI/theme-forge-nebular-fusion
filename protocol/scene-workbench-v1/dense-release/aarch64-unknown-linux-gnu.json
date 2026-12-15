@@ -1,9 +1,9 @@
 {
   "schema": "tfsb.nebular-framed-scene-binding-v1",
   "wireProtocol": "dense-frame-v1",
-  "sourceIdentity": "b032210bd063f7d9edb446854b117868665047c0a1676b6e1dc5f581fa5253ee",
-  "manifestSha256": "32e85886203b062f633b4dc6e184dc91a4329eda04a24d04cc51e24fea6a1031",
-  "coreArchiveSha256": "6e769ee5f952fc34986660fd7dd8afcc54513bd8a1ce3e00f2d9df9e5723043d",
+  "sourceIdentity": "73686cb52a054b0b4738e20d5099707ee94ff02ae97cb717ec4000a025275f24",
+  "manifestSha256": "26d79d1aae682096f751f71342c99e096b951167914d9c53c7dc960caeb94cc7",
+  "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "node": {
     "version": "22.23.5",
     "target": "aarch64-unknown-linux-gnu",
@@ -231,7 +231,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -531,7 +531,7 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "f7a619e16970b1fa060519da632b7823f7cb47800224b550ce88b7ed7ee312d9"
+      "sha256": "dbd564d2a0a5db7991d8c2e347fd57ea9c2b174662739914204a64b557aafb97"
     }
   ],
   "inventory": [
@@ -748,7 +748,7 @@
     {
       "path": "node_modules/@knowledge-forge-ai/theme-forge-stellar-burst/package.json",
       "bytes": 270,
-      "sha256": "0a3c8050e2de433a923e78c97af638c2fe3ef426f763530efd827b594dc7ebb3"
+      "sha256": "21c75eed669e7810638e94b62bd811f634d47265835787294b2f60cc79ad90ca"
     },
     {
       "path": "node_modules/@resvg/resvg-wasm/README.md",
@@ -1048,10 +1048,10 @@
     {
       "path": "scene-input.json",
       "bytes": 411,
-      "sha256": "f7a619e16970b1fa060519da632b7823f7cb47800224b550ce88b7ed7ee312d9"
+      "sha256": "dbd564d2a0a5db7991d8c2e347fd57ea9c2b174662739914204a64b557aafb97"
     }
   ],
   "fileCount": 103,
   "bytes": 4535756,
-  "sha256": "cc1e4559f50b0a820e3e9294b8e387c7724dd828adda961ae3f7583537d04cb6"
+  "sha256": "34a6c5a36b2eefc320aee7d056a52c7b01ac1d621f15b3a39f37ac54ec43c702"
 }

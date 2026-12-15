@@ -1,13 +1,13 @@
 {
   "name": "@knowledge-forge-ai/theme-forge-stellar-loom",
-  "version": "0.5.0",
-  "filename": "knowledge-forge-ai-theme-forge-stellar-loom-0.5.0.tgz",
-  "sha256": "4e7a7d436c09ba111f5dca8101876c6e085ad15859d96bab8f728c5669880b5f",
-  "size": 272836,
+  "version": "0.6.0",
+  "filename": "knowledge-forge-ai-theme-forge-stellar-loom-0.6.0.tgz",
+  "sha256": "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91",
+  "size": 354755,
   "catalogBuildEvidence": {
     "schema": "tfsl.catalog-build-evidence-v1",
-    "sha256": "6d72303f3b926cd9c3e7245adad511a67f0184b8dad13e9859b5f53be9df5893",
-    "memberCount": 101
+    "sha256": "ae9f79c6f8e262ae0a4385ab7f9163cdab1a35c140ee747483eebb374c6dae1e",
+    "memberCount": 131
   },
   "history": {
     "schema": "tfsb.released-loom-input-v1",

@@ -11,9 +11,9 @@ pub(crate) const EXPECTED_SOLAR_SAIL_NAME: &str = "@knowledge-forge-ai/theme-for
 pub(crate) const SOLAR_SAIL_BINDING_SCHEMA: &str = "tfsb.solar-sail-binding-v1";
 pub(crate) const SOLAR_SAIL_BUILD_PIN_SCHEMA: &str = "nebular-solar-sail-build-pin-v1";
 pub(crate) const ADMITTED_SOLAR_SAIL_ARCHIVE_VERSION: &str = "0.4.0";
-pub(crate) const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE: u64 = 178_089;
+pub(crate) const ADMITTED_SOLAR_SAIL_ARCHIVE_SIZE: u64 = 178_296;
 pub(crate) const ADMITTED_SOLAR_SAIL_ARCHIVE_SHA256: &str =
-    "1b59808adb3f9e2f5d918a8ab85bef80b2de816edec1b39f161b618bb5ecf9a2";
+    "073ece9cb150e44dba4f8e592efa9baa860db41e2be2a16cf56d9fc9f8a62aa7";
 
 pub(crate) const SOLAR_SAIL_METADATA_LEAVES: [&str; 6] = [
     "COMMERCIAL-LICENSE.md",
