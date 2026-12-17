@@ -10,8 +10,10 @@ ADR 0033 selects the official Node 22.23.5 release as the embedded sidecar runti
 
 - `probeRuntime` and `validateManifestShape` in `tools/sidecar-common.mjs`;
 - `validateSourceBuiltNative` in the same file;
-- `validateStructuredSceneBinding`, `sceneRuntimeIdentity` and `prepareSceneFromSource` in `tools/scene-prepare.mjs`;
+- `validateStructuredSceneBinding`, `sceneRuntimeIdentity` and `prepareSceneFromSource` in `tools/scene-prepare.mjs` (the stock Scene route);
 - the framed Scene runtime pin in `tools/framed-scene-prepare.mjs`, which `tools/build-receipt.mjs` checks again.
+
+The stock Scene route was removed after the 0.9.0 release (`docs/specs/dense-scene-production-build.md`). `sceneRuntimeIdentity` now lives in `tools/framed-scene-prepare.mjs`, and the framed Scene binding is the only Scene binding.
 
 A distribution that builds Nebular from source, such as nixpkgs, embeds its own Node package. That runtime is built from source, so its bytes never equal the official release, even at the same version, and the distribution moves to newer patch releases on its own schedule. nixpkgs `nodejs_22` is 22.23.5, the official version, but its executable differs. To build Nebular 0.8.0, which pinned 22.23.4, the nixpkgs package rewrites the four official values in `node-runtime-authority.mjs` with `substituteInPlace` (NixOS/nixpkgs#564975). That patch edits the authority table itself, and it breaks whenever the table's formatting changes.
 
@@ -34,7 +36,7 @@ The `nix-source` route already trusts the build host's toolchain. The compiler, 
 3. Every consumer then binds the measured values exactly as it binds the official ones:
    - the native source authority;
    - the sidecar manifest's `runtime.version` and `runtime.v8`;
-   - the Scene and framed Scene bindings' `runtime` and `node`;
+   - the framed Scene binding's `runtime` and `node` (the stock Scene binding, while it existed, too);
    - the source-build pins that the Rust build embeds.
    The application still authenticates the runtime and every payload file at run time by those pins.
 4. A runtime outside the policy fails preparation. Without a measured runtime, every check keeps the official identity. This covers portable-source builds, `nix-source` cross targets, whose runtime cannot run on the build host, and release qualification (`native-rc-qualify.mjs`, `verify-node-authenticity.mjs`).

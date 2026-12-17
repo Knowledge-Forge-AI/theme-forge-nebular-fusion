@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  FRAMED_SCENE_BINDING, prepareFramedScenePayload, validateFramedSceneBinding, verifyFramedSceneBuildPin, verifyFramedScenePayload,
+  FRAMED_SCENE_BINDING, SCENE_ROOT_PACKAGE_TEXT, prepareFramedScenePayload, validateFramedSceneBinding, verifyFramedSceneBuildPin,
+  verifyFramedScenePayload,
 } from "../tools/framed-scene-prepare.mjs";
 import { NODE_RELEASE_IDENTITY, measureNixSourceRuntime } from "../tools/node-runtime-authority.mjs";
-import { SCENE_ROOT_PACKAGE_TEXT } from "../tools/scene-prepare.mjs";
 import { hostTarget as host, policyNode } from "./support/nix-source-node.mjs";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");

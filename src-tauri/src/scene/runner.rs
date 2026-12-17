@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::dense_wire;
-use super::io::{MAX_REVIEWED_SVG_BYTES, MAX_SVG_FILE_BYTES};
+use super::io::MAX_REVIEWED_SVG_BYTES;
 use super::preview::{
     MAX_INLINE_SVG_BYTES, SceneExportRaster, decode_export_raster, raster_preview_matches,
 };
@@ -20,7 +20,7 @@ use super::suggestions::{
 use super::types::{ScenePathPartition, VectorScene};
 use super::webp::{EncodedSceneWebp, InspectedEncoder, Inspection};
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
-use crate::sidecar::scene_artifact::{self, SceneWireProtocol};
+use crate::sidecar::scene_artifact;
 use sha2::{Digest, Sha256};
 
 /// The WebP settings a plan asked for.
@@ -31,17 +31,9 @@ pub(crate) struct SceneWebpEncoding {
     pub(crate) resize_filter: Option<SceneWebpResizeFilter>,
 }
 
-fn decode_response(
-    protocol: SceneWireProtocol,
-    output_bytes: &[u8],
-) -> StudioResult<SceneSubprocessResponse> {
+fn decode_response(output_bytes: &[u8]) -> StudioResult<SceneSubprocessResponse> {
     let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
-    let response: SceneSubprocessResponse = match protocol {
-        SceneWireProtocol::Json => serde_json::from_slice(output_bytes).map_err(|_| invalid())?,
-        SceneWireProtocol::DenseFrameV1 => {
-            dense_wire::decode(output_bytes).map_err(|_| invalid())?
-        }
-    };
+    let response = dense_wire::decode(output_bytes).map_err(|_| invalid())?;
     if response.status != "success" && response.status != "error" {
         return Err(invalid());
     }
@@ -100,9 +92,7 @@ fn validate_response(response: &SceneSubprocessResponse) -> StudioResult<()> {
     let receipt = response.receipt.as_ref().ok_or_else(invalid)?;
     if canonical.len() > 8 * 1024 * 1024
         || svg.len() > MAX_REVIEWED_SVG_BYTES
-        || (svg.len() > MAX_INLINE_SVG_BYTES
-            && (!matches!(response.wire_protocol, SceneWireProtocol::DenseFrameV1)
-                || response.raster_preview.is_none()))
+        || (svg.len() > MAX_INLINE_SVG_BYTES && response.raster_preview.is_none())
         || (response.reviewed_compact
             && (response.action != "import_svg"
                 || response.classification.as_deref() != Some("SUPPORTED_IMPORT")
@@ -271,8 +261,6 @@ pub struct SceneSubprocessResponse {
     pub error_code: Option<String>,
     #[serde(default)]
     pub error_message: Option<String>,
-    #[serde(skip)]
-    pub(crate) wire_protocol: SceneWireProtocol,
 }
 
 impl SceneRunner {
@@ -382,38 +370,26 @@ impl SceneRunner {
                 StudioReasonCode::SidecarArtifactUnavailable,
             ));
         }
-        let protocol = scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
-        let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
-        let request_bytes = match protocol {
-            // The stock worker has no contour or full-size raster actions.
-            SceneWireProtocol::Json
-                if request.split_path.is_some() || request.expected_svg_digest.is_some() =>
-            {
-                return Err(StudioCommandError::new(
-                    StudioReasonCode::SidecarArtifactUnavailable,
-                ));
+        scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
+        let request_bytes = dense_wire::encode(
+            request.action,
+            request.svg_text,
+            request.scene,
+            request.dry_run,
+            request.compact_paths,
+            request.split_path,
+            request.expected_svg_digest,
+        )
+        .map_err(|reason| {
+            if reason == "FRAME_FIELD_LIMIT" {
+                StudioCommandError::new(StudioReasonCode::ResultTooLarge)
+            } else {
+                StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid)
             }
-            SceneWireProtocol::Json => serde_json::to_vec(request).map_err(|_| invalid())?,
-            SceneWireProtocol::DenseFrameV1 => dense_wire::encode(
-                request.action,
-                request.svg_text,
-                request.scene,
-                request.dry_run,
-                request.compact_paths,
-                request.split_path,
-                request.expected_svg_digest,
-            )
-            .map_err(|reason| {
-                if reason == "FRAME_FIELD_LIMIT" {
-                    StudioCommandError::new(StudioReasonCode::ResultTooLarge)
-                } else {
-                    invalid()
-                }
-            })?,
-        };
+        })?;
 
         let output = self.run_batch(epoch, &request_bytes, BatchMode::Queued)?;
-        let response = decode_response(protocol, &output)?;
+        let response = decode_response(&output)?;
         if response.action != request.action {
             return Err(StudioCommandError::new(
                 StudioReasonCode::SidecarProtocolInvalid,
@@ -458,15 +434,7 @@ impl SceneRunner {
                 return Err(StudioCommandError::new(StudioReasonCode::RequestBusy));
             }
         }
-        // The stock worker has no contour actions.
-        if !matches!(
-            scene_artifact::verify(&self.node_binary, &self.scene_adapter)?,
-            SceneWireProtocol::DenseFrameV1
-        ) {
-            return Err(StudioCommandError::new(
-                StudioReasonCode::SidecarArtifactUnavailable,
-            ));
-        }
+        scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
         let request_bytes = dense_wire::encode_suggestions(scene, path_id).map_err(|reason| {
             if reason == "FRAME_FIELD_LIMIT" {
                 StudioCommandError::new(StudioReasonCode::ResultTooLarge)
@@ -779,10 +747,8 @@ impl SceneRunner {
     }
 
     pub(crate) fn selected_svg_limit(&self) -> StudioResult<usize> {
-        match scene_artifact::verify(&self.node_binary, &self.scene_adapter)? {
-            SceneWireProtocol::Json => Ok(MAX_SVG_FILE_BYTES),
-            SceneWireProtocol::DenseFrameV1 => Ok(MAX_REVIEWED_SVG_BYTES),
-        }
+        scene_artifact::verify(&self.node_binary, &self.scene_adapter)?;
+        Ok(MAX_REVIEWED_SVG_BYTES)
     }
 
     pub fn compile(
@@ -1066,10 +1032,8 @@ mod boundary_tests {
             Ok(dense_wire::decode(&frame)?)
         };
 
-        let mut verified = decode(Some(descriptor.clone()))?;
+        let verified = decode(Some(descriptor.clone()))?;
         assert!(validate_response(&verified).is_ok());
-        verified.wire_protocol = SceneWireProtocol::Json;
-        assert!(validate_response(&verified).is_err());
         assert!(validate_response(&decode(None)?).is_err());
 
         for (field, value) in [

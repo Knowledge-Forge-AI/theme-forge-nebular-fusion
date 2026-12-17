@@ -149,13 +149,17 @@ export async function createBuildInputs(spec, { reader = defaultSnapshotReader }
       identity: digest(await readFile(runtimePath)),
     };
   }
+  // Source builds ship only the dense Scene worker
+  // (docs/specs/dense-scene-production-build.md): an explicit framed input, or
+  // one derived from the committed closure. There is no other Scene route.
   if (Object.hasOwn(spec, "framedScene")) inputs.framedScene = spec.framedScene;
-  else if (existsSync(join(spec.sourceRoot, "tools/dense-scene/closure.json"))) {
-    // A source that carries the dense Scene closure builds the dense worker
-    // (docs/specs/dense-scene-production-build.md). The closure is part of the
-    // verified source tree; its per-build input names this source and target.
-    // The framed preparer refuses symlinked ancestors; the default system
-    // temporary directory is under one on macOS (/var -> /private/var).
+  else if (!existsSync(join(spec.sourceRoot, "tools/dense-scene/closure.json"))) {
+    throw new Error("Source builds require the dense Scene closure (tools/dense-scene/closure.json) or an explicit framedScene input");
+  } else {
+    // The closure is part of the verified source tree; its per-build input
+    // names this source and target. The framed preparer refuses symlinked
+    // ancestors; the default system temporary directory is under one on macOS
+    // (/var -> /private/var).
     const parent = await mkdtemp(join(spec.framedSceneWork ?? await realpath(tmpdir()), "nebular-dense-scene-"));
     inputs.framedScene = await prepareDenseSceneInput({
       studioRoot: spec.sourceRoot, sourceIdentity: source.identity, target: spec.target, work: join(parent, "input"),

@@ -3,9 +3,10 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { NODE_RELEASE_IDENTITY, expectedRuntimeIdentity } from "./node-runtime-authority.mjs";
-import { sceneRuntimeIdentity, SCENE_ROOT_PACKAGE_TEXT } from "./scene-prepare.mjs";
 
 export const FRAMED_SCENE_BINDING = "tfsb.nebular-framed-scene-binding-v1";
+/** The root package marker every Scene payload carries. */
+export const SCENE_ROOT_PACKAGE_TEXT = '{"private":true,"type":"module"}\n';
 const INPUT_SCHEMA = "tfsb.nebular-framed-scene-input-v1";
 const PROVENANCE = "scene-input.json";
 const ADAPTER = "bin/scene-batch.js";
@@ -72,6 +73,43 @@ function runtimePin(target, nixRuntime = null) {
   const expected = expectedRuntimeIdentity(target, nixRuntime);
   requireBinding(expected !== null, "Framed Scene runtime target does not match the measured Node");
   return { version: expected.version, target, sha256: expected.sha256, bytes: expected.size };
+}
+
+// Target of a Node executable from its own header (no execution).
+function runtimeTriple(bytes) {
+  if (bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf && bytes.readUInt32LE(4) === 0x0100000c) return "aarch64-apple-darwin";
+  if (bytes.length >= 20 && bytes.readUInt32BE(0) === 0x7f454c46 && bytes[4] === 2) {
+    const machine = bytes.readUInt16LE(18);
+    if (machine === 183) return "aarch64-unknown-linux-gnu";
+    if (machine === 62) return "x86_64-unknown-linux-gnu";
+  }
+  throw new Error("Scene Node runtime target is unsupported");
+}
+
+// The scene payload is platform-independent JavaScript run by the authenticated embedded Node of the
+// build target. The binding pins that runtime for its own target; every other target runs the same Node
+// release, whose executable identity comes from the maintained runtime authority. A binding that
+// disagrees with the authority for its own target fails.
+// A nix-source build binds its own measured runtime (ADR 0034) in place of the official release.
+/**
+ * @param {Buffer} runtime
+ * @param {{ node?: { version?: string, target?: string, sha256?: string, bytes?: number }, sourceIdentity?: string }} binding
+ * @param {import("./node-runtime-authority.mjs").NixSourceRuntime | null} [nixRuntime]
+ * @returns {{ target: string, sha256: string, bytes: number }}
+ */
+export function sceneRuntimeIdentity(runtime, binding, nixRuntime = null) {
+  const target = runtimeTriple(runtime);
+  const expected = expectedRuntimeIdentity(target, nixRuntime);
+  if (nixRuntime && !expected) throw new Error("Scene nix-source runtime target does not match the measured Node");
+  if (!expected || binding.node?.version !== expected.version) throw new Error("Scene Node identity mismatch");
+  if (typeof binding.sourceIdentity === "string" && binding.node?.target !== target) {
+    throw new Error("Scene structured-source runtime target does not match the authenticated Node");
+  }
+  if (binding.node.target === target) {
+    if (binding.node.sha256 !== expected.sha256 || binding.node.bytes !== expected.size) throw new Error("Scene binding disagrees with the Node runtime authority");
+    return { target, sha256: binding.node.sha256, bytes: binding.node.bytes };
+  }
+  return { target, sha256: expected.sha256, bytes: expected.size };
 }
 
 async function requireDirectoryAncestry(path) {

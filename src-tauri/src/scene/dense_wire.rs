@@ -8,7 +8,6 @@ use super::protocol_dto::{
 };
 use super::runner::SceneSubprocessResponse;
 use super::types::{ScenePathPartition, VectorScene};
-use crate::sidecar::scene_artifact::SceneWireProtocol;
 
 const HEADER_LIMIT: usize = 65_536;
 const SCENE_LIMIT: usize = 8 * 1024 * 1024;
@@ -165,7 +164,6 @@ pub(super) fn decode(frame: &[u8]) -> Result<SceneSubprocessResponse, &'static s
         reviewed_compact: header.reviewed_compact,
         error_code: None,
         error_message: None,
-        wire_protocol: SceneWireProtocol::DenseFrameV1,
     })
 }
 

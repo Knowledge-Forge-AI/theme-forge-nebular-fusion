@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+- Remove the stock Scene route. The dense ("framed") worker is the only Scene
+  worker: the JSON wire protocol, the stock adapter, its archive
+  (`authenticated-inputs/scene-tarball/`), its binding
+  (`protocol/scene-workbench-v1/payload-binding.json`) and the `scene` record
+  in `authenticated-inputs/stellar-binding.json` are gone, along with the
+  `--scene-archive`, `--scene-tarball` and `--scene-sha256` preparation
+  options. Source builds require the dense Scene input.
+- Archive builds for targets other than the three release targets
+  (aarch64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu)
+  build without the Scene workbench, which reports itself unavailable.
+
 ## 0.9.0 — 2026-12-14
 
 - Bind the published engine releases: Theme Forge Stellar Burst 0.8.0,
