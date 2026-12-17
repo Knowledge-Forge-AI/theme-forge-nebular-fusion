@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn the_stock_worker_reports_webp_unsupported() {
+    fn an_unverified_scene_payload_reports_webp_unsupported() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let runner = SceneRunner::new(
             crate::platform::prepared_runtime(root),

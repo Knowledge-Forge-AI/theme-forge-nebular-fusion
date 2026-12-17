@@ -7,8 +7,7 @@ import { execFileSync } from "node:child_process";
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extract } from "./scene-input-build.mjs";
-import { SCENE_ROOT_PACKAGE_TEXT } from "./scene-prepare.mjs";
+import { SCENE_ROOT_PACKAGE_TEXT } from "./framed-scene-prepare.mjs";
 
 export const DENSE_SCENE_DIR = "tools/dense-scene";
 export const DENSE_CLOSURE_SCHEMA = "nebular-dense-scene-closure-v1";
@@ -27,6 +26,30 @@ const integrity = (bytes) => `sha512-${createHash("sha512").update(bytes).digest
 
 function ensure(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+/**
+ * Extracts one npm package archive. Every member is reviewed before any is
+ * written: no links, special files or path escapes.
+ * @param {string} archive @param {string} destination @returns {Promise<void>}
+ */
+export async function extract(archive, destination) {
+  execFileSync("python3", ["-c", String.raw`
+import pathlib,sys,tarfile
+p=pathlib.Path(sys.argv[2]);p.mkdir(parents=True,exist_ok=False)
+with tarfile.open(sys.argv[1],'r:gz') as t:
+ members=t.getmembers();seen=set();total=0
+ for m in members:
+  parts=m.name.split('/')
+  if parts[0]!='package' or any(x in ('','.','..') for x in parts) or '\\' in m.name or not m.isfile(): raise ValueError('invalid package archive')
+  key=m.name.casefold()
+  if key in seen: raise ValueError('duplicate package member')
+  seen.add(key);total+=m.size
+  if total>32*1024*1024 or len(seen)>2000: raise ValueError('package archive exceeds limit')
+ for m in members:
+  target=p.joinpath(*m.name.split('/')[1:]);target.parent.mkdir(parents=True,exist_ok=True)
+  with t.extractfile(m) as source,target.open('xb') as out: out.write(source.read())
+`, archive, destination], { stdio: "pipe", timeout: 10_000 });
 }
 
 /** The core package.json the workers see: only the scene and WebP exports, no install scripts. */

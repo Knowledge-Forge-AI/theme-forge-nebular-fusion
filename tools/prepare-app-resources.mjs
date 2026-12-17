@@ -11,9 +11,8 @@ import { repositoryRootForStudio, preparationOptions, prepareSidecar } from "./s
 import { prepareLoom } from "./loom-prepare.mjs";
 import { prepareSolarSail, validateSolarSailBuildPin } from "./solar-sail-prepare.mjs";
 import { verifyPairedV2AdapterDirectory } from "./paired-v2-adapter-prepare.mjs";
-import { prepareScenePayload, sceneBinding, validateStructuredSceneBinding } from "./scene-prepare.mjs";
 import { DENSE_SCENE_DIR } from "./dense-scene-build.mjs";
-import { prepareReleaseScenePayload } from "./dense-scene-release.mjs";
+import { RELEASE_TARGETS, prepareReleaseScenePayload } from "./dense-scene-release.mjs";
 import { generateReleaseNotices } from "./release-notices.mjs";
 import { loadBuildInputs, validateBuildInputs } from "./build-inputs.mjs";
 import { FRAMED_SCENE_BINDING, prepareFramedScenePayload, verifyFramedScenePayload } from "./framed-scene-prepare.mjs";
@@ -100,9 +99,12 @@ const DEFAULT_STUDIO_ROOT = resolve(__dirname, "..");
 /** @typedef {{version: string, target: string, sha256: string, bytes: number}} SceneRuntimePin */
 /** @typedef {{path: string, sha256: string, bytes: number}} SceneFileRecord */
 
-/** @typedef {import("./scene-prepare.mjs").SceneBindingInput} SceneReceipt */
-
-/** @typedef {{schema: string, engineSchema: string, capability: string, compatibility: number, compilerLevel: number, metadataVersion: string, sha256: string, bytes: number, sourceTreeDigest: string, sourceIdentity: string, runtime: SceneRuntimePin, node: SceneRuntimePin, adapterSha256: string, files: SceneFileRecord[], inventory: SceneFileRecord[], fileCount: number}} ValidatedSceneReceipt */
+/**
+ * The framed (dense) Scene receipt that framed-scene-prepare.mjs emits; it is
+ * validated there, so this view names only the fields read here.
+ *
+ * @typedef {Record<string, unknown> & {schema?: string, node?: SceneRuntimePin, runtime?: SceneRuntimePin, files?: SceneFileRecord[]}} SceneReceipt
+ */
 
 /** @typedef {Record<string, unknown> & {runtime: {sha256: string, size: number}}} SidecarManifest */
 
@@ -153,15 +155,6 @@ const DEFAULT_STUDIO_ROOT = resolve(__dirname, "..");
 /** @typedef {{sourceCandidate: string, target: string, sidecarManifest: SidecarManifest, scene: SceneReceipt, loom: {node: {sha256: string, bytes: number}, files: SceneFileRecord[]}, solar?: SolarSailBuildPin}} SourceBuildPins */
 
 /**
- * @typedef {object} SceneSourcePreparationOptions
- * @property {string} studioRoot
- * @property {string} burstRoot
- * @property {string} node
- * @property {string} destination
- * @property {string} sourceIdentity
- */
-
-/**
  * @typedef {object} SolarPreparationOptions
  * @property {string} [studioRoot]
  * @property {string} [packageRoot]
@@ -183,7 +176,6 @@ const DEFAULT_STUDIO_ROOT = resolve(__dirname, "..");
  * @property {typeof prepareSidecar} [prepareSidecar]
  * @property {typeof prepareLoom} [prepareLoom]
  * @property {(options: SolarPreparationOptions) => Promise<SolarPreparationResult>} [prepareSolarSail]
- * @property {(options: SceneSourcePreparationOptions) => Promise<SceneReceipt>} [prepareSceneFromSource]
  * @property {typeof generateReleaseNotices} [generateReleaseNotices]
  */
 
@@ -227,11 +219,7 @@ const DEFAULT_STUDIO_ROOT = resolve(__dirname, "..");
  * @property {string} [solarSailPayload]
  * @property {string} [solarSailAdapter]
  * @property {string} [solarSailBuildPin]
- * @property {string} [sceneArchive]
- * @property {string} [sceneTarball]
- * @property {string} [sceneSha256]
  * @property {string} [scenePayload]
- * @property {SceneReceipt} [sceneBinding]
  * @property {string} [releaseNoticesOutDir]
  * @property {string} [target]
  * @property {boolean} [release]
@@ -241,7 +229,7 @@ const DEFAULT_STUDIO_ROOT = resolve(__dirname, "..");
  * @property {PrepareAppResourceOverrides} [_testOverrides]
  */
 
-/** @typedef {Partial<Record<"root-tarball" | "loom-tarball" | "loom-sha256" | "solar-tarball" | "solar-sail-payload" | "solar-sail-adapter" | "solar-sail-build-pin" | "scene-archive" | "scene-tarball" | "scene-sha256", string>>} PrepareAppResourceAliases */
+/** @typedef {Partial<Record<"root-tarball" | "loom-tarball" | "loom-sha256" | "solar-tarball" | "solar-sail-payload" | "solar-sail-adapter" | "solar-sail-build-pin", string>>} PrepareAppResourceAliases */
 /** @typedef {PrepareAppResourcesBaseOptions & PrepareAppResourceAliases} PrepareAppResourcesOptions */
 
 const PREPARED_PREVIEW_HANDOFF_SCHEMA = "nebular-prepared-preview-build-handoff-v1";
@@ -340,92 +328,6 @@ export const PREPARATION_STEPS = /** @type {readonly PreparationStep[]} */ (Obje
 ]));
 
 /**
- * Whether the caller named a stock Scene archive (option or environment).
- * @param {PrepareAppResourcesOptions} options
- */
-function hasExplicitSceneArchive(options = {}) {
-  return Boolean(options.sceneArchive ?? options.sceneTarball ?? options["scene-archive"] ?? options["scene-tarball"]
-    ?? process.env.TFSB_STUDIO_SCENE_ARCHIVE ?? process.env.TFSB_STUDIO_SCENE_TARBALL
-    ?? process.env.SCENE_ARCHIVE ?? process.env.SCENE_TGZ);
-}
-
-/**
- * Resolves the required Scene archive input.
- * Priority:
- * 1. Explicit options (sceneArchive / sceneTarball)
- * 2. Explicit environment variable (TFSB_STUDIO_SCENE_ARCHIVE, TFSB_STUDIO_SCENE_TARBALL, SCENE_ARCHIVE, SCENE_TGZ)
- * 3. Repository authenticated-inputs/stellar-binding.json
- *
- * Throws exact sanitized error if missing or invalid.
- *
- * @param {PrepareAppResourcesOptions} options
- * @param {string} repositoryRoot
- * @returns {string} Absolute path to resolved Scene archive
- */
-export function resolveSceneArchive(options = {}, repositoryRoot) {
-  // 1. Explicit options
-  const explicit = options.sceneArchive ?? options.sceneTarball ?? options["scene-archive"] ?? options["scene-tarball"];
-  if (explicit) {
-    const resolved = resolve(explicit);
-    if (!existsSync(resolved)) {
-      throw new Error(`[PREPARE_APP_RESOURCES_FAIL] Explicit Scene archive does not exist: ${basename(resolved)}`);
-    }
-    return resolved;
-  }
-
-  // 2. Explicit environment variable
-  const envArchive = process.env.TFSB_STUDIO_SCENE_ARCHIVE
-    ?? process.env.TFSB_STUDIO_SCENE_TARBALL
-    ?? process.env.SCENE_ARCHIVE
-    ?? process.env.SCENE_TGZ;
-  if (envArchive) {
-    const resolved = resolve(envArchive);
-    if (!existsSync(resolved)) {
-      throw new Error(`[PREPARE_APP_RESOURCES_FAIL] Explicit Scene archive does not exist: ${basename(resolved)}`);
-    }
-    return resolved;
-  }
-
-  // 3. Resolve via authenticated-inputs/stellar-binding.json
-  const authInputsDir = resolve(repositoryRoot, "authenticated-inputs");
-  const stellarBindingPath = resolve(authInputsDir, "stellar-binding.json");
-  if (existsSync(stellarBindingPath)) {
-    let binding;
-    try {
-      binding = JSON.parse(readFileSync(stellarBindingPath, "utf8"));
-    } catch {
-      throw new Error("[PREPARE_APP_RESOURCES_FAIL] Malformed stellar-binding.json at authenticated-inputs/stellar-binding.json");
-    }
-    const sceneRecord = binding.scene;
-    if (sceneRecord && typeof sceneRecord === "object") {
-      if (sceneRecord.status === "omitted-by-contract") {
-        throw new Error("[PREPARE_APP_RESOURCES_FAIL] Scene archive omitted by contract in stellar-binding.json, but Scene payload is required for app resources");
-      }
-      if (sceneRecord.status !== "included-authenticated"
-          || typeof sceneRecord.filename !== "string"
-          || !/^[A-Za-z0-9._+-]+\.tgz$/.test(sceneRecord.filename)
-          || sceneRecord.sha256 !== sceneBinding.sha256
-          || sceneRecord.bytes !== sceneBinding.bytes
-          || sceneRecord.sourceTreeDigest !== sceneBinding.sourceTreeDigest) {
-        throw new Error("[PREPARE_APP_RESOURCES_FAIL] Scene input binding does not match maintained authority");
-      }
-      if (sceneRecord.filename) {
-        const candidateInSceneDir = resolve(authInputsDir, "scene-tarball", sceneRecord.filename);
-        if (existsSync(candidateInSceneDir)) {
-          return candidateInSceneDir;
-        }
-        const candidateInAuthDir = resolve(authInputsDir, sceneRecord.filename);
-        if (existsSync(candidateInAuthDir)) {
-          return candidateInAuthDir;
-        }
-      }
-    }
-  }
-
-  throw new Error("[PREPARE_APP_RESOURCES_FAIL] Missing required Scene archive input: resolve via authenticated-inputs/stellar-binding.json or TFSB_STUDIO_SCENE_ARCHIVE");
-}
-
-/**
  * Resolves the authenticated Node runtime binary.
  *
  * @param {PrepareAppResourcesOptions} options
@@ -489,12 +391,6 @@ export function parseArgs(argv) {
       options.loomSha256 = nextValue(arg);
     } else if (arg === "--solar-tarball") {
       options.solarTarball = nextValue(arg);
-    } else if (arg === "--scene-archive") {
-      options.sceneArchive = nextValue(arg);
-    } else if (arg === "--scene-tarball") {
-      options.sceneArchive = nextValue(arg);
-    } else if (arg === "--scene-sha256") {
-      options.sceneSha256 = nextValue(arg);
     } else if (arg === "--release-notices-out-dir") {
       options.releaseNoticesOutDir = nextValue(arg);
     } else if (arg === "--step") {
@@ -585,12 +481,13 @@ export async function assembleSourceBuildPins({
   if (!sceneReceipt || typeof sceneReceipt !== "object" || Array.isArray(sceneReceipt) || !sceneReceipt.node) {
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] source-only preparation requires a complete Scene receipt");
   }
-  const framedScene = sceneReceipt.schema === FRAMED_SCENE_BINDING;
-  if (framedScene) {
-    // Authenticate and persist the same receipt snapshot across asynchronous filesystem checks.
-    sceneReceipt = structuredClone(sceneReceipt);
+  // Source builds ship only the dense Scene worker (docs/specs/dense-scene-production-build.md).
+  if (sceneReceipt.schema !== FRAMED_SCENE_BINDING) {
+    throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] Scene receipt must be a framed (dense) Scene binding");
   }
-  if (sceneReceipt.node.sha256 !== sidecarManifest.runtime.sha256 || sceneReceipt.node.bytes !== sidecarManifest.runtime.size) {
+  // Authenticate and persist the same receipt snapshot across asynchronous filesystem checks.
+  sceneReceipt = structuredClone(sceneReceipt);
+  if (!sceneReceipt.node || sceneReceipt.node.sha256 !== sidecarManifest.runtime.sha256 || sceneReceipt.node.bytes !== sidecarManifest.runtime.size) {
     throw new Error(`[SOURCE_BUILD_PIN_INVARIANT_FAIL] scene.node runtime pin (${sceneReceipt.node.sha256}, ${sceneReceipt.node.bytes}B) does not match sidecarManifest runtime (${sidecarManifest.runtime.sha256}, ${sidecarManifest.runtime.size}B)`);
   }
 
@@ -598,17 +495,10 @@ export async function assembleSourceBuildPins({
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] source candidate must be a SHA-256 identity");
   }
   try {
-    if (framedScene) {
-      if (!framedScenePayloadDir) {
-        throw new Error("Framed Scene payload directory is required");
-      }
-      await verifyFramedScenePayload(framedScenePayloadDir, sceneReceipt, sourceCandidate, { nixRuntime });
-    } else {
-      if (framedScenePayloadDir !== undefined) {
-        throw new Error("Stock Scene receipt cannot carry a framed payload directory");
-      }
-      validateStructuredSceneBinding(sceneReceipt, { sourceCandidate, nixRuntime });
+    if (!framedScenePayloadDir) {
+      throw new Error("Framed Scene payload directory is required");
     }
+    await verifyFramedScenePayload(framedScenePayloadDir, sceneReceipt, sourceCandidate, { nixRuntime });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`[SOURCE_BUILD_PIN_INVARIANT_FAIL] ${detail}`);
@@ -616,46 +506,6 @@ export async function assembleSourceBuildPins({
   if (sceneReceipt.node?.target !== targetTriple || sceneReceipt.runtime?.target !== targetTriple) {
     throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] scene source receipt target does not match aggregate target");
   }
-  const sceneReceiptFields = new Set([
-    "schema", "engineSchema", "capability", "compatibility", "compilerLevel", "metadataVersion",
-    "sha256", "bytes", "sourceTreeDigest", "sourceIdentity", "runtime", "node", "adapterSha256",
-    "files", "inventory", "fileCount",
-  ]);
-  if (!framedScene && Object.keys(sceneReceipt).some((field) => !sceneReceiptFields.has(field))) {
-    throw new Error("[SOURCE_BUILD_PIN_INVARIANT_FAIL] Scene receipt contains a non-whitelisted persisted field");
-  }
-  const validatedSceneReceipt = /** @type {ValidatedSceneReceipt} */ (/** @type {unknown} */ (sceneReceipt));
-  /** @param {SceneRuntimePin} runtime */
-  const projectSceneRuntime = (runtime) => ({
-    version: runtime.version,
-    target: runtime.target,
-    sha256: runtime.sha256,
-    bytes: runtime.bytes,
-  });
-  /** @param {SceneFileRecord[]} files */
-  const projectSceneFiles = (files) => files.map((file) => ({
-    path: file.path,
-    bytes: file.bytes,
-    sha256: file.sha256,
-  }));
-  const scenePin = framedScene ? sceneReceipt : {
-    schema: validatedSceneReceipt.schema,
-    engineSchema: validatedSceneReceipt.engineSchema,
-    capability: validatedSceneReceipt.capability,
-    compatibility: validatedSceneReceipt.compatibility,
-    compilerLevel: validatedSceneReceipt.compilerLevel,
-    metadataVersion: validatedSceneReceipt.metadataVersion,
-    sha256: validatedSceneReceipt.sha256,
-    bytes: validatedSceneReceipt.bytes,
-    sourceTreeDigest: validatedSceneReceipt.sourceTreeDigest,
-    sourceIdentity: validatedSceneReceipt.sourceIdentity,
-    runtime: projectSceneRuntime(validatedSceneReceipt.runtime),
-    node: projectSceneRuntime(validatedSceneReceipt.node),
-    adapterSha256: validatedSceneReceipt.adapterSha256,
-    files: projectSceneFiles(validatedSceneReceipt.files),
-    inventory: projectSceneFiles(validatedSceneReceipt.inventory),
-    fileCount: validatedSceneReceipt.fileCount,
-  };
 
   // Invariant 3: loom source-build pin runtime must match sidecarManifest runtime
   if (packagedRuntimeSha256 !== sidecarManifest.runtime.sha256 || packagedRuntimeBytes.length !== sidecarManifest.runtime.size) {
@@ -693,10 +543,9 @@ export async function assembleSourceBuildPins({
     sourceCandidate,
     target: targetTriple,
     sidecarManifest,
-    // Preserve the complete maintained Scene receipt. Older callers that only
-    // consume scene.node/files continue to see those fields, while structured
-    // source verification can bind the candidate, target, runtime and digest.
-    scene: scenePin,
+    // The complete framed Scene receipt: build.rs and the host bind its node
+    // and files, and the build receipt re-verifies it against the manifest.
+    scene: sceneReceipt,
     loom: { node: { sha256: packagedRuntimeSha256, bytes: packagedRuntimeBytes.length }, files: loomFiles },
     ...(solarPin ? { solar: solarPin } : {}),
   };
@@ -730,14 +579,10 @@ export async function prepareAppResources(options = {}) {
     if (options.preparedPreview) {
       validatePreparedPreviewHandoff(options.preparedPreview, { studioRoot, authority });
     }
-    const sceneModule = await import("./scene-prepare.mjs");
-    const importedPrepareScene = /** @type {(options: SceneSourcePreparationOptions) => Promise<SceneReceipt>} */ (
-      /** @type {unknown} */ (sceneModule.prepareSceneFromSource));
     const {
       prepareSidecar: doPrepareSidecar = prepareSidecar,
       prepareLoom: doPrepareLoom = prepareLoom,
       prepareSolarSail: doPrepareSolarSail = prepareSolarSail,
-      prepareSceneFromSource: doPrepareScene = importedPrepareScene,
       generateReleaseNotices: doGenerateReleaseNotices = generateReleaseNotices,
     } = options._testOverrides || {};
 
@@ -783,16 +628,17 @@ export async function prepareAppResources(options = {}) {
       join(studioRoot, "src-tauri", "solar-sail-adapter"),
     );
     const sceneDestination = join(studioRoot, "src-tauri/scene-payload");
+    // Source builds ship only the dense Scene worker; createBuildInputs derives
+    // its framed input from the committed closure.
     const framedScene = validatedAuthority.framedScene;
-    const sceneReceipt = framedScene
-      ? await prepareFramedScenePayload({
-        inputsRoot: framedScene.root, manifest: framedScene.manifest, expectedSha256: framedScene.manifestSha256,
-        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: validatedAuthority.claims.sourceCandidate,
-        nixRuntime,
-      })
-      : await doPrepareScene({ studioRoot, burstRoot: authority.roots.burst,
-        node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: authority.inputs.source.identity,
-        ...(nixRuntime ? { nixRuntime } : {}) });
+    if (!framedScene) {
+      throw new Error("[PREPARE_APP_RESOURCES_FAIL] Source builds require the framed (dense) Scene build input");
+    }
+    const sceneReceipt = await prepareFramedScenePayload({
+      inputsRoot: framedScene.root, manifest: framedScene.manifest, expectedSha256: framedScene.manifestSha256,
+      node: packagedRuntimeNodePath, destination: sceneDestination, sourceIdentity: validatedAuthority.claims.sourceCandidate,
+      nixRuntime,
+    });
     receipts.scene = sceneReceipt;
 
     const sidecarManifest = JSON.parse(readFileSync(join(studioRoot, "src-tauri/sidecar-payload/manifest.json"), "utf8"));
@@ -803,7 +649,7 @@ export async function prepareAppResources(options = {}) {
       targetTriple: authority.target.triple,
       sidecarManifest,
       sceneReceipt,
-      ...(framedScene && { framedScenePayloadDir: sceneDestination }),
+      framedScenePayloadDir: sceneDestination,
       packagedRuntimeNodePath,
       nixRuntime,
       loomPayloadDir: join(studioRoot, "src-tauri/loom-payload"),
@@ -889,41 +735,29 @@ export async function prepareAppResources(options = {}) {
     receipts.solarSail = solarResult.binding;
   }
 
-  // 4. Scene Step (MANDATORY)
-  const denseRelease = shouldRun("scene") && !hasExplicitSceneArchive(options)
-    && existsSync(join(studioRoot, DENSE_SCENE_DIR, "closure.json"));
-  if (denseRelease) {
-    // Release builds ship the dense worker from the committed closure
-    // (docs/specs/dense-scene-production-build.md); the stock archive route
-    // remains only for an explicitly supplied archive.
-    console.log("Preparing dense Scene payload...");
-    const nodeBinary = resolveNodeBinary(options, studioRoot);
-    if (!nodeBinary) {
-      throw new Error("[PREPARE_APP_RESOURCES_FAIL] Missing required Node runtime input: specify via --node or TFSB_STUDIO_NODE_BINARY");
+  // 4. Scene Step. Archive builds ship the dense worker from the committed
+  // closure (docs/specs/dense-scene-production-build.md) for each target with a
+  // committed release binding. A tree without the closure, or another target,
+  // gets no Scene payload; the host then reports the Scene workbench unavailable.
+  if (shouldRun("scene")) {
+    const sceneTarget = options.target ?? targetForHost().triple;
+    if (!existsSync(join(studioRoot, DENSE_SCENE_DIR, "closure.json"))) {
+      console.log("No dense Scene closure in this tree; Scene payload not prepared.");
+    } else if (!RELEASE_TARGETS.includes(sceneTarget)) {
+      console.log(`No dense Scene release binding for ${sceneTarget}; Scene payload not prepared.`);
+    } else {
+      console.log("Preparing dense Scene payload...");
+      const nodeBinary = resolveNodeBinary(options, studioRoot);
+      if (!nodeBinary) {
+        throw new Error("[PREPARE_APP_RESOURCES_FAIL] Missing required Node runtime input: specify via --node or TFSB_STUDIO_NODE_BINARY");
+      }
+      receipts.scene = await prepareReleaseScenePayload({
+        target: sceneTarget,
+        node: nodeBinary,
+        ...(options.scenePayload ? { destination: resolve(options.scenePayload) } : {}),
+        studioRoot,
+      });
     }
-    receipts.scene = await prepareReleaseScenePayload({
-      target: options.target ?? targetForHost().triple,
-      node: nodeBinary,
-      ...(options.scenePayload ? { destination: resolve(options.scenePayload) } : {}),
-      studioRoot,
-    });
-  } else if (shouldRun("scene")) {
-    console.log("Preparing Scene payload...");
-    const sceneArchive = resolveSceneArchive(options, repositoryRoot);
-    const nodeBinary = resolveNodeBinary(options, studioRoot);
-    if (!nodeBinary) {
-      throw new Error("[PREPARE_APP_RESOURCES_FAIL] Missing required Node runtime input: specify via --node or TFSB_STUDIO_NODE_BINARY");
-    }
-    const destination = options.scenePayload ? resolve(options.scenePayload) : resolve(studioRoot, "src-tauri/scene-payload");
-    const expectedSceneSha256 = options.sceneSha256 ?? options["scene-sha256"];
-    const scenePreparationOptions = {
-      archive: sceneArchive,
-      node: nodeBinary,
-      destination,
-      binding: options.sceneBinding ?? sceneBinding,
-      ...(expectedSceneSha256 !== undefined ? { expectedSha256: expectedSceneSha256 } : {}),
-    };
-    receipts.scene = await prepareScenePayload(scenePreparationOptions);
   }
 
   // The adapter is a maintained source resource rather than a Solar package
@@ -2236,8 +2070,6 @@ if (invokedDirectly) {
     console.log("  --loom-tarball <path>            Loom tarball");
     console.log("  --loom-sha256 <hash>             Loom expected SHA-256");
     console.log("  --solar-tarball <path>           Solar Sail tarball");
-    console.log("  --scene-archive <path>           Scene archive tarball");
-    console.log("  --scene-sha256 <hash>            Scene archive expected SHA-256");
     console.log("  --release-notices-out-dir <path>  Release notices output directory");
     console.log("  --step <step>                    Specific step to execute");
     console.log("  --release                        Run in release mode");

@@ -239,8 +239,6 @@ export async function validateExternalBin(srcTauriDir, externalBinList, target, 
  * @typedef {Object} VerifyClosureOptions
  * @property {string} [appDir] - Root of application or repository containing src-tauri/
  * @property {string} [srcTauriDir] - Explicit src-tauri directory
- * @property {string} [bindingPath] - Explicit path to stellar-binding.json
- * @property {string} [authInputsDir] - Explicit path to authenticated-inputs/
  * @property {string} [target] - Build target triple (defaults to aarch64-apple-darwin)
  * @property {boolean} [buildReady] - Enforce build-ready resource presence and suffixed binary
  */
@@ -315,83 +313,12 @@ export async function verifyTauriResourceClosure(options = {}) {
     }
   }
 
-  // 3. Evaluate in-tree authority for optional resources (Scene payload)
-  const authInputsDir = options.authInputsDir ?? join(appDir, "authenticated-inputs");
-  const bindingPath = options.bindingPath ?? join(authInputsDir, "stellar-binding.json");
-
-  let stellarBinding;
-  try {
-    const raw = await readFile(bindingPath, "utf8");
-    stellarBinding = JSON.parse(raw);
-  } catch (err) {
-    throw new Error(
-      `[RESOURCE_CLOSURE_FAIL] Cannot read or parse stellar-binding.json at ${bindingPath}: ${/** @type {Error} */ (err).message}`
-    );
-  }
-
-  if (!stellarBinding || typeof stellarBinding !== "object" || Array.isArray(stellarBinding)) {
-    throw new Error(
-      `[RESOURCE_CLOSURE_FAIL] stellar-binding.json at ${bindingPath} must contain a JSON object`
-    );
-  }
-
+  // 3. Scene is required. Its payload is the dense worker, authenticated against
+  // the committed release binding (tools/dense-scene-release.mjs), not against
+  // a record in authenticated-inputs/.
   const hasSceneResource = declaredResources.includes(OPTIONAL_SCENE_RESOURCE);
-  const sceneRecord = stellarBinding.scene;
-  const sceneStatus = sceneRecord && typeof sceneRecord === "object" ? sceneRecord.status : undefined;
-
   if (!hasSceneResource) {
     throw new Error("[RESOURCE_CLOSURE_FAIL] Scene is required; omitted-by-contract is not supported for this candidate");
-  } else {
-    // Scene is declared in tauri.conf.json
-    if (sceneStatus === "omitted-by-contract") {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Optional state in stellar-binding.json specifies 'omitted-by-contract', ` +
-        `but tauri.conf.json still declares '${OPTIONAL_SCENE_RESOURCE}'`
-      );
-    }
-    if (sceneStatus !== "included-authenticated") {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Resource '${OPTIONAL_SCENE_RESOURCE}' is declared in tauri.conf.json, ` +
-        `but stellar-binding.json does not authorize 'included-authenticated' (found: ${JSON.stringify(sceneStatus ?? null)})`
-      );
-    }
-
-    if (!sceneRecord || typeof sceneRecord !== "object" || Array.isArray(sceneRecord)) {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Resource '${OPTIONAL_SCENE_RESOURCE}' is declared with 'included-authenticated', but scene record is missing or invalid`
-      );
-    }
-
-    if (!isSafeFilename(sceneRecord.filename)) {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Authenticated scene archive requires a non-empty safe filename (found: ${JSON.stringify(sceneRecord.filename ?? null)})`
-      );
-    }
-
-    if (typeof sceneRecord.sha256 !== "string" || !HEX64_RE.test(sceneRecord.sha256)) {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Authenticated scene archive requires a 64-character lowercase hex sha256 (found: ${JSON.stringify(sceneRecord.sha256 ?? null)})`
-      );
-    }
-
-    if (
-      typeof sceneRecord.bytes !== "number" ||
-      !Number.isSafeInteger(sceneRecord.bytes) ||
-      sceneRecord.bytes <= 0
-    ) {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Authenticated scene archive requires a positive integer byte count (found: ${JSON.stringify(sceneRecord.bytes ?? null)})`
-      );
-    }
-
-    if (
-      typeof sceneRecord.sourceTreeDigest !== "string" ||
-      !HEX64_RE.test(sceneRecord.sourceTreeDigest)
-    ) {
-      throw new Error(
-        `[RESOURCE_CLOSURE_FAIL] Authenticated scene archive requires a 64-character lowercase hex sourceTreeDigest (found: ${JSON.stringify(sceneRecord.sourceTreeDigest ?? null)})`
-      );
-    }
   }
 
   // 4. In build-ready mode, verify resource closure and zero-member globs
@@ -425,7 +352,7 @@ export async function verifyTauriResourceClosure(options = {}) {
     buildReady,
     declaredResources,
     resolvedResources: buildReady ? resolvedResources : null,
-    optionalSceneState: hasSceneResource ? "included-authenticated" : "omitted-by-contract",
+    optionalSceneState: "included-authenticated",
     externalBinaries,
   };
 }
@@ -439,7 +366,6 @@ if (invokedDirectly) {
   let srcTauriDir = undefined;
   let target = undefined;
   let buildReady = false;
-  let bindingPath = undefined;
   let jsonOutput = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -462,12 +388,10 @@ if (invokedDirectly) {
       appDir = args[++i];
     } else if (arg === "--target") {
       target = args[++i];
-    } else if (arg === "--binding") {
-      bindingPath = args[++i];
     } else if (arg === "--json") {
       jsonOutput = true;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node verify-tauri-resource-closure.mjs [--build-ready | --mode <build-ready|composition>] [--tauri-dir <dir>] [--target <triple>] [--app-dir <dir>] [--binding <path>] [--json]");
+      console.log("Usage: node verify-tauri-resource-closure.mjs [--build-ready | --mode <build-ready|composition>] [--tauri-dir <dir>] [--target <triple>] [--app-dir <dir>] [--json]");
       process.exit(0);
     } else {
       console.error(`Unknown argument: ${arg}`);
@@ -480,7 +404,6 @@ if (invokedDirectly) {
   if (appDir !== undefined) verifyOptions.appDir = appDir;
   if (srcTauriDir !== undefined) verifyOptions.srcTauriDir = srcTauriDir;
   if (target !== undefined) verifyOptions.target = target;
-  if (bindingPath !== undefined) verifyOptions.bindingPath = bindingPath;
 
   verifyTauriResourceClosure(verifyOptions)
     .then((result) => {

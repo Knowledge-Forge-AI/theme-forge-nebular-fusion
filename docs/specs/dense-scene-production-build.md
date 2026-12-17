@@ -1,12 +1,15 @@
 # Production dense Scene build
 
 Status: draft, December 11, 2026. Both decisions are made. Requirements 1, 2,
-3, 4 and 5 are implemented (see Implementation). Requirement 6 remains.
+3, 4 and 5 are implemented (see Implementation). Requirement 6 remains. The
+stock route was removed after the first dense release (0.9.0); see "Stock
+route retired".
 
 ## Context
 
-Nebular's Scene workbench runs a Node worker built from Stellar Burst. Two
-routes exist on `main`:
+Nebular's Scene workbench runs a Node worker built from Stellar Burst. When
+this spec was written, two routes existed on `main` (the stock route has since
+been removed):
 
 - **Stock route.** `tools/scene-batch.js` is the adapter source.
   `tools/scene-input-build.mjs` builds a deterministic closure from explicit
@@ -97,7 +100,7 @@ Decided by the maintainer on December 11, 2026:
    a superset (16,000,000-byte SVG, contour actions), and keeping both would
    double the payload, binding and qualification surface. The stock route
    stays in the repository only until the first dense release passes, then
-   is removed.
+   is removed. (Done after 0.9.0; see "Stock route retired".)
 2. **The built closure is committed**, as the stock route commits
    `scene-input.tgz`, alongside the pins it was built from. Builds need no
    registry access, which `nix-source` and offline rebuilds rely on.
@@ -147,8 +150,9 @@ Done on `claude/dense-scene-production`:
   carries `tools/dense-scene/closure.json` and no explicit `framedScene` is
   given. That covers `build-app.mjs`, `source-prepare-resources.mjs` and
   `nix-source`, which all take the build-input document. A broken closure
-  fails the build. A source without the closure keeps the stock route,
-  which is removed after the first dense release. The per-build input
+  fails the build. A source without the closure and without an explicit
+  `framedScene` input is refused: source builds have no other Scene route.
+  The per-build input
   unpacks the closure with Node alone, so builds need no `python3`.
   `framedSceneWork` in the build observations chooses where the input is
   unpacked; the default is the system temporary directory.
@@ -169,23 +173,45 @@ payload by the committed closure instead:
   and in their Node pin. `check`, and a test, fail if a binding isn't
   exactly what the closure derives.
 - **Host:** in archive builds, `build.rs` compiles in the binding for the
-  build target when one exists (`cfg(nebular_release_scene)`); otherwise the
-  stock binding applies, as before.
+  build target when one exists (`cfg(nebular_release_scene)`). A target
+  without one still builds and runs; its Scene workbench reports the artifact
+  unavailable (`SidecarArtifactUnavailable`), as for an absent payload.
 - **Workflows:** `native-rc.yml`, `ci.yml` and `native-pypi-runtime.yml`
   prepare the payload with `node tools/dense-scene-release.mjs prepare`
   before the resource-closure check; `build-app.mjs` then re-authenticates it.
 - **Preparation:** `prepareAppResources` (and so `build-app.mjs`) prepares
-  the dense payload from the closure when the tree carries it and no stock
-  archive is named explicitly. An existing payload must already match the
-  binding; preparation never replaces it.
+  the dense payload from the closure when the tree carries it and the target
+  has a release binding; otherwise it prepares no Scene payload. An existing
+  payload must already match the binding; preparation never replaces it.
 - **Bundle check:** `verify-nebular-bundle.mjs` verifies the archive route
   against the release binding, after checking the binding against the
   closure and the runtime against its Node pin.
-- **Retired after the first dense release:** `tools/rc-payloads.mjs`,
+- **Retired after the first dense release:** done; see below.
+
+### Stock route retired
+
+After the first dense release (0.9.0), the stock route was removed, as
+Decision 1 requires. The dense worker is the only Scene worker:
+
+- **Removed:** `tools/rc-payloads.mjs`, `tools/scene-prepare.mjs`,
+  `tools/scene-clean.mjs`, `tools/scene-input-build.mjs` (its archive
+  extraction moved into `tools/dense-scene-build.mjs`), the stock adapter
+  `tools/scene-batch.js` and its tests,
   `protocol/scene-workbench-v1/payload-binding.json`,
   `authenticated-inputs/scene-tarball/` and the `scene` record in
-  `authenticated-inputs/stellar-binding.json`, which the resource-closure
-  check still reads.
+  `authenticated-inputs/stellar-binding.json`. The resource-closure check no
+  longer reads that record. The shared runtime-identity helper and the root
+  package marker moved into `tools/framed-scene-prepare.mjs`.
+- **Preparation:** the `--scene-archive`, `--scene-tarball` and
+  `--scene-sha256` options are gone. Source builds require the framed input;
+  `assembleSourceBuildPins` and `build.rs` refuse any other Scene pin.
+- **Host:** `SceneWireProtocol` has only `dense-frame-v1`, and a binding that
+  names no protocol does not parse. The JSON wire protocol, its 8 MiB import
+  limit and the second compile after a stock import are gone.
+- **Other targets:** archive builds for a target other than the three
+  release targets compile and run without a Scene worker. Their bundle still
+  declares `scene-payload/**/*`, so packaging one needs a payload, which
+  requirement 6 would provide.
 
 ### Not done yet
 

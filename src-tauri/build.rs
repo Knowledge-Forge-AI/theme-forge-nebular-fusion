@@ -283,6 +283,22 @@ fn validate_source_build_pins(
             "invalid sidecarManifest runtime sha256 hex",
         ));
     }
+    // Source builds ship only the dense Scene worker: the pinned Scene binding
+    // is the framed receipt that tools/framed-scene-prepare.mjs emits.
+    let scene = root
+        .get("scene")
+        .ok_or_else(|| io::Error::other("missing scene binding"))?;
+    if scene.get("schema").and_then(serde_json::Value::as_str)
+        != Some("tfsb.nebular-framed-scene-binding-v1")
+        || scene
+            .get("wireProtocol")
+            .and_then(serde_json::Value::as_str)
+            != Some("dense-frame-v1")
+    {
+        return Err(io::Error::other(
+            "scene binding must be the framed (dense) Scene receipt",
+        ));
+    }
     for (comp, err_msg) in [
         (
             "scene",
@@ -360,7 +376,9 @@ fn tarball_runtime_pin(content: &str, target_env: &str) -> Result<String, io::Er
 
 /// Release (archive) builds ship the dense Scene worker when the target has a
 /// committed release binding (tools/dense-scene-release.mjs). The binding is
-/// derived from the committed closure, never from the prepared payload.
+/// derived from the committed closure, never from the prepared payload. A
+/// target without one still builds; its Scene workbench reports the artifact
+/// unavailable (src/sidecar/scene_artifact.rs).
 fn release_scene_binding(
     manifest_dir: &Path,
     target: &str,

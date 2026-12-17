@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 
 import {
   prepareAppResources,
-  resolveSceneArchive,
   resolveNodeBinary,
   resolveRuntimeNodePaths,
   assembleSourceBuildPins,
@@ -61,12 +60,10 @@ import {
   authenticateSolarSailCandidate,
 } from "./solar-sail-prepare.mjs";
 
-import {
-  prepareScenePayload,
-  prepareSceneFromSource,
-  verifyScenePayload,
-  sceneBinding,
-} from "./scene-prepare.mjs";
+import { FRAMED_SCENE_BINDING } from "./framed-scene-prepare.mjs";
+import { prepareDenseSceneInput } from "./dense-scene-input.mjs";
+import { DENSE_SCENE_DIR } from "./dense-scene-build.mjs";
+import { RELEASE_BINDING_DIR, prepareReleaseScenePayload } from "./dense-scene-release.mjs";
 
 import { preparationOptions, repositoryRootForStudio } from "./sidecar-common.mjs";
 
@@ -75,7 +72,6 @@ const __dirname = dirname(__filename);
 const STUDIO_ROOT = resolve(__dirname, "..");
 const REPO_ROOT = repositoryRootForStudio(STUDIO_ROOT);
 const AUTH_NODE_PATH = resolve(STUDIO_ROOT, "src-tauri/binaries/tfsb-studio-service-aarch64-apple-darwin");
-const SCENE_PAYLOAD_SRC = resolve(STUDIO_ROOT, "src-tauri/scene-payload");
 
 function findSolarSailTarball() {
   const authDir = join(REPO_ROOT, "authenticated-inputs/solar-sail-tarball");
@@ -100,43 +96,10 @@ function findSolarSailTarball() {
   throw new Error("No authentic Solar Sail tarball found for test fixture");
 }
 
-async function buildDeterministicSceneArchive(targetTarPath) {
-  execFileSync("python3", ["-c", String.raw`
-import gzip, pathlib, sys, tarfile, shutil, tempfile
-
-src = pathlib.Path(sys.argv[1])
-out_path = pathlib.Path(sys.argv[2])
-with tempfile.TemporaryDirectory() as tmp:
-    staging = pathlib.Path(tmp) / "tree"
-    staging.mkdir()
-    for f in sorted(x for x in src.rglob("*") if x.is_file()):
-        rel = f.relative_to(src).as_posix()
-        if rel.startswith("bin/") or rel == "package.json":
-            continue
-        dest = staging / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, dest)
-    with open(out_path, "xb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=1704067200) as gz, tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as t:
-        for p in sorted(x for x in staging.rglob("*") if x.is_file()):
-            i = tarfile.TarInfo(p.relative_to(staging).as_posix())
-            i.size = p.stat().st_size
-            i.mode = 0o644
-            i.mtime = 1704067200
-            with p.open("rb") as f:
-                t.addfile(i, f)
-`, SCENE_PAYLOAD_SRC, targetTarPath], { stdio: "pipe", timeout: 15_000 });
-  const files = [];
-  for (const entry of readdirSync(SCENE_PAYLOAD_SRC, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const fullPath = join(entry.parentPath, entry.name);
-    const relativePath = fullPath.slice(SCENE_PAYLOAD_SRC.length + 1).split("\\").join("/");
-    const fileBytes = readFileSync(fullPath);
-    files.push({ path: relativePath, bytes: fileBytes.length, sha256: digest(fileBytes) });
-  }
-  files.sort((left, right) => left.path.localeCompare(right.path));
-  const bytes = await readFile(targetTarPath);
-  const sha256 = digest(bytes);
-  return { sha256, bytes: bytes.length, binding: { ...sceneBinding, sha256, bytes: bytes.length, files } };
+/** Gives a fixture studio the committed dense Scene closure and release bindings. */
+async function copyDenseScene(studioRoot) {
+  await cp(join(STUDIO_ROOT, DENSE_SCENE_DIR), join(studioRoot, DENSE_SCENE_DIR), { recursive: true });
+  await cp(join(STUDIO_ROOT, RELEASE_BINDING_DIR), join(studioRoot, RELEASE_BINDING_DIR), { recursive: true });
 }
 
 describe("prepareAppResources prerequisite diagnostics and clean failure without preseed", () => {
@@ -146,10 +109,6 @@ describe("prepareAppResources prerequisite diagnostics and clean failure without
   beforeEach(async () => {
     fixtureDir = await mkdtemp(join(tmpdir(), "res-prep-clean-"));
     savedEnv = { ...process.env };
-    delete process.env.TFSB_STUDIO_SCENE_ARCHIVE;
-    delete process.env.TFSB_STUDIO_SCENE_TARBALL;
-    delete process.env.SCENE_ARCHIVE;
-    delete process.env.SCENE_TGZ;
     delete process.env.TFSB_STUDIO_NODE_BINARY;
     delete process.env.TFSS_SOLAR_SAIL_TARBALL;
     delete process.env.TFSB_STUDIO_SOLAR_SAIL_TARBALL;
@@ -181,114 +140,59 @@ describe("prepareAppResources prerequisite diagnostics and clean failure without
     );
   });
 
-  test("clean failure without preseed reporting exact missing Scene input", async () => {
+  test("prepares no Scene payload when the tree has no dense Scene closure", async () => {
     const fixtureStudio = join(fixtureDir, "studio");
     await mkdir(fixtureStudio, { recursive: true });
-    assert.equal(existsSync(join(fixtureDir, ".git")), false);
 
-    await assert.rejects(
-      () => prepareAppResources({
-        studioRoot: fixtureStudio,
-        repositoryRoot: fixtureDir,
-        skipSidecar: true,
-        skipLoom: true,
-        skipSolar: true,
-        skipReleaseNotices: true,
-      }),
-      (err) => {
-        assert.ok(err instanceof Error);
-        assert.equal(
-          err.message,
-          "[PREPARE_APP_RESOURCES_FAIL] Missing required Scene archive input: resolve via authenticated-inputs/stellar-binding.json or TFSB_STUDIO_SCENE_ARCHIVE"
-        );
-        return true;
-      }
-    );
+    const receipt = await prepareAppResources({
+      studioRoot: fixtureStudio,
+      repositoryRoot: fixtureDir,
+      steps: ["scene"],
+      target: "aarch64-apple-darwin",
+    });
+    assert.equal(receipt.receipts.scene, undefined);
+    assert.equal(existsSync(join(fixtureStudio, "src-tauri/scene-payload")), false);
   });
 
-  test("rejects malformed stellar-binding.json without fabricating authority", () => {
-    const authDir = join(fixtureDir, "authenticated-inputs");
-    execFileSync("mkdir", ["-p", authDir]);
-    writeFileSync(join(authDir, "stellar-binding.json"), "{ invalid json ");
-
-    assert.throws(
-      () => resolveSceneArchive({}, fixtureDir),
-      /\[PREPARE_APP_RESOURCES_FAIL\] Malformed stellar-binding\.json at authenticated-inputs\/stellar-binding\.json/
-    );
-  });
-
-  test("rejects stellar-binding.json specifying omitted-by-contract for mandatory Scene", async () => {
-    const authDir = join(fixtureDir, "authenticated-inputs");
-    await mkdir(authDir, { recursive: true });
-    await writeFile(
-      join(authDir, "stellar-binding.json"),
-      JSON.stringify({ scene: { status: "omitted-by-contract" } })
-    );
-
-    assert.throws(
-      () => resolveSceneArchive({}, fixtureDir),
-      /\[PREPARE_APP_RESOURCES_FAIL\] Scene archive omitted by contract in stellar-binding\.json, but Scene payload is required for app resources/
-    );
-  });
-
-  test("rejects stellar-binding.json referencing a nonexistent archive file", async () => {
-    const authDir = join(fixtureDir, "authenticated-inputs");
-    await mkdir(authDir, { recursive: true });
-    await writeFile(
-      join(authDir, "stellar-binding.json"),
-      JSON.stringify({ scene: { ...sceneBinding, status: "included-authenticated", filename: "nonexistent-scene.tgz" } })
-    );
-
-    assert.throws(
-      () => resolveSceneArchive({}, fixtureDir),
-      /\[PREPARE_APP_RESOURCES_FAIL\] Missing required Scene archive input: resolve via authenticated-inputs\/stellar-binding.json or TFSB_STUDIO_SCENE_ARCHIVE/
-    );
-  });
-
-  test("rejects nonexistent explicit Scene archive path with sanitized error", () => {
-    assert.throws(
-      () => resolveSceneArchive({ sceneArchive: "/tmp/custom-missing-scene.tgz" }, fixtureDir),
-      (err) => {
-        assert.ok(err instanceof Error);
-        assert.equal(
-          err.message,
-          "[PREPARE_APP_RESOURCES_FAIL] Explicit Scene archive does not exist: custom-missing-scene.tgz"
-        );
-        // Ensure no absolute path leakage in error message
-        assert.ok(!err.message.includes("/tmp/"));
-        return true;
-      }
-    );
-  });
-
-  test("rejects when Scene archive is present but Node runtime binary is missing", async () => {
+  test("prepares no Scene payload for a target without a dense release binding", async () => {
     const fixtureStudio = join(fixtureDir, "studio");
-    const fakeArchive = join(fixtureDir, "scene.tgz");
-    await writeFile(fakeArchive, "fake archive content");
+    await mkdir(join(fixtureStudio, DENSE_SCENE_DIR), { recursive: true });
+    await writeFile(join(fixtureStudio, DENSE_SCENE_DIR, "closure.json"), "{}\n");
+
+    const receipt = await prepareAppResources({
+      studioRoot: fixtureStudio,
+      repositoryRoot: fixtureDir,
+      steps: ["scene"],
+      target: "x86_64-apple-darwin",
+    });
+    assert.equal(receipt.receipts.scene, undefined);
+    assert.equal(existsSync(join(fixtureStudio, "src-tauri/scene-payload")), false);
+  });
+
+  test("rejects the dense Scene step when the Node runtime binary is missing", async () => {
+    const fixtureStudio = join(fixtureDir, "studio");
+    await mkdir(join(fixtureStudio, DENSE_SCENE_DIR), { recursive: true });
+    await writeFile(join(fixtureStudio, DENSE_SCENE_DIR, "closure.json"), "{}\n");
 
     await assert.rejects(
       () => prepareAppResources({
         studioRoot: fixtureStudio,
         repositoryRoot: fixtureDir,
-        sceneArchive: fakeArchive,
         steps: ["scene"],
+        target: "aarch64-apple-darwin",
       }),
       /\[PREPARE_APP_RESOURCES_FAIL\] Missing required Node runtime input: specify via --node or TFSB_STUDIO_NODE_BINARY/
     );
   });
 });
 
-describe("Input selection contracts for Scene and Node", () => {
+describe("Input selection contracts for Node", () => {
   let fixtureDir;
   let savedEnv;
 
   beforeEach(async () => {
     fixtureDir = await mkdtemp(join(tmpdir(), "res-prep-select-"));
     savedEnv = { ...process.env };
-    delete process.env.TFSB_STUDIO_SCENE_ARCHIVE;
-    delete process.env.TFSB_STUDIO_SCENE_TARBALL;
-    delete process.env.SCENE_ARCHIVE;
-    delete process.env.SCENE_TGZ;
     delete process.env.TFSB_STUDIO_NODE_BINARY;
   });
 
@@ -297,67 +201,6 @@ describe("Input selection contracts for Scene and Node", () => {
     if (fixtureDir) {
       await rm(fixtureDir, { recursive: true, force: true });
     }
-  });
-
-  test("resolves archive via explicit option (sceneArchive or sceneTarball)", async () => {
-    const archivePath = join(fixtureDir, "explicit-scene.tgz");
-    await writeFile(archivePath, "content");
-
-    assert.equal(resolveSceneArchive({ sceneArchive: archivePath }, fixtureDir), archivePath);
-    assert.equal(resolveSceneArchive({ sceneTarball: archivePath }, fixtureDir), archivePath);
-    assert.equal(resolveSceneArchive({ "scene-archive": archivePath }, fixtureDir), archivePath);
-  });
-
-  test("resolves archive via environment variable when option is not provided", async () => {
-    const archivePath = join(fixtureDir, "env-scene.tgz");
-    await writeFile(archivePath, "content");
-
-    process.env.TFSB_STUDIO_SCENE_ARCHIVE = archivePath;
-    assert.equal(resolveSceneArchive({}, fixtureDir), archivePath);
-
-    delete process.env.TFSB_STUDIO_SCENE_ARCHIVE;
-    process.env.SCENE_TGZ = archivePath;
-    assert.equal(resolveSceneArchive({}, fixtureDir), archivePath);
-  });
-
-  test("explicit option wins over environment variable and stellar-binding.json", async () => {
-    const optArchive = join(fixtureDir, "opt-scene.tgz");
-    const envArchive = join(fixtureDir, "env-scene.tgz");
-    const bindingArchive = join(fixtureDir, "binding-scene.tgz");
-    await writeFile(optArchive, "opt");
-    await writeFile(envArchive, "env");
-    await writeFile(bindingArchive, "binding");
-
-    process.env.TFSB_STUDIO_SCENE_ARCHIVE = envArchive;
-
-    const authDir = join(fixtureDir, "authenticated-inputs");
-    await mkdir(authDir, { recursive: true });
-    await writeFile(
-      join(authDir, "stellar-binding.json"),
-      JSON.stringify({ scene: { filename: "binding-scene.tgz" } })
-    );
-    await cp(bindingArchive, join(authDir, "binding-scene.tgz"));
-
-    // Option wins over env and binding
-    assert.equal(resolveSceneArchive({ sceneArchive: optArchive }, fixtureDir), optArchive);
-
-    // Without option, env wins over binding
-    assert.equal(resolveSceneArchive({}, fixtureDir), envArchive);
-  });
-
-  test("resolves archive from stellar-binding.json in scene-tarball directory", async () => {
-    const authDir = join(fixtureDir, "authenticated-inputs");
-    const sceneTarballDir = join(authDir, "scene-tarball");
-    await mkdir(sceneTarballDir, { recursive: true });
-
-    const targetArchive = join(sceneTarballDir, "bound-scene.tgz");
-    await writeFile(targetArchive, "content");
-    await writeFile(
-      join(authDir, "stellar-binding.json"),
-      JSON.stringify({ scene: { ...sceneBinding, status: "included-authenticated", filename: "bound-scene.tgz" } })
-    );
-
-    assert.equal(resolveSceneArchive({}, fixtureDir), targetArchive);
   });
 
   test("resolves explicit Node and rejects checkout-resident preseed fallback", async () => {
@@ -480,77 +323,6 @@ describe("Solar Sail explicit tarball resolution and single authority", () => {
   });
 });
 
-describe("Scene payload preparation contract via maintained binding", () => {
-  let fixtureDir;
-
-  beforeEach(async () => {
-    fixtureDir = await mkdtemp(join(tmpdir(), "res-prep-scene-"));
-  });
-
-  afterEach(async () => {
-    if (fixtureDir) {
-      await rm(fixtureDir, { recursive: true, force: true });
-    }
-  });
-
-  test("prepares and verifies Scene payload using maintained sceneBinding into fixture destination", async () => {
-    const sceneArchive = join(fixtureDir, "scene-input.tgz");
-    const { binding } = await buildDeterministicSceneArchive(sceneArchive);
-
-    const fixturePayload = join(fixtureDir, "scene-payload");
-
-    const receipt = await prepareScenePayload({
-      archive: sceneArchive,
-      node: AUTH_NODE_PATH,
-      destination: fixturePayload,
-      binding,
-    });
-
-    assert.equal(receipt.schema, "tfsb.scene-payload-receipt-v1");
-    assert.equal(receipt.inputSha256, binding.sha256);
-    assert.equal(receipt.capability, "0.5-development");
-    assert.ok(existsSync(join(fixturePayload, "bin/scene-batch.js")));
-    assert.ok(existsSync(join(fixturePayload, "package.json")));
-
-    // Verify through verifier
-    const verified = await verifyScenePayload(fixturePayload, AUTH_NODE_PATH, binding);
-    assert.equal(verified.schema, "tfsb.scene-payload-receipt-v1");
-  });
-
-  test("rejects tampered Scene archive digest or size", async () => {
-    const tamperedArchive = join(fixtureDir, "tampered-scene.tgz");
-    await writeFile(tamperedArchive, "tampered content");
-
-    await assert.rejects(
-      () => prepareScenePayload({
-        archive: tamperedArchive,
-        node: AUTH_NODE_PATH,
-        destination: join(fixtureDir, "tampered-payload"),
-        binding: sceneBinding,
-      }),
-      /Scene archive identity mismatch/
-    );
-  });
-
-  test("rejects tampered Node binary", async () => {
-    const sceneArchive = join(fixtureDir, "scene-input.tgz");
-    const { binding } = await buildDeterministicSceneArchive(sceneArchive);
-
-    const fakeNode = join(fixtureDir, "fake-node");
-    await writeFile(fakeNode, "fake node binary bytes");
-
-    await assert.rejects(
-      () => prepareScenePayload({
-        archive: sceneArchive,
-        node: fakeNode,
-        destination: join(fixtureDir, "tampered-node-payload"),
-        binding,
-      }),
-      /Scene Node (identity mismatch|runtime target is unsupported)/
-    );
-  });
-});
-
 describe("prepareAppResources orchestrator integration and CLI parsing", () => {
   let fixtureDir;
 
@@ -573,8 +345,6 @@ describe("prepareAppResources orchestrator integration and CLI parsing", () => {
       "--loom-tarball", "/path/to/loom.tgz",
       "--loom-sha256", "abc",
       "--solar-tarball", "/path/to/solar.tgz",
-      "--scene-archive", "/path/to/scene.tgz",
-      "--scene-sha256", "def",
       "--release-notices-out-dir", "/path/to/notices",
       "--step", "solar",
       "--step", "scene",
@@ -588,8 +358,6 @@ describe("prepareAppResources orchestrator integration and CLI parsing", () => {
     assert.equal(parsed.loomTarball, "/path/to/loom.tgz");
     assert.equal(parsed.loomSha256, "abc");
     assert.equal(parsed.solarTarball, "/path/to/solar.tgz");
-    assert.equal(parsed.sceneArchive, "/path/to/scene.tgz");
-    assert.equal(parsed.sceneSha256, "def");
     assert.equal(parsed.releaseNoticesOutDir, "/path/to/notices");
     assert.deepEqual(parsed.steps, ["solar", "scene"]);
     assert.equal(parsed.release, true);
@@ -602,15 +370,23 @@ describe("prepareAppResources orchestrator integration and CLI parsing", () => {
     );
   });
 
+  test("parseArgs refuses the retired stock Scene archive options", () => {
+    for (const option of ["--scene-archive", "--scene-tarball", "--scene-sha256"]) {
+      assert.throws(
+        () => parseArgs([option, "/path/to/scene.tgz"]),
+        new RegExp(`\\[PREPARE_APP_RESOURCES_FAIL\\] Unknown option: ${option}`)
+      );
+    }
+  });
+
   test("runs configured steps and returns receipt without touching existing generated payloads", async () => {
-    const sceneArchive = join(fixtureDir, "scene.tgz");
-    const { binding } = await buildDeterministicSceneArchive(sceneArchive);
     const authenticSolarTarball = findSolarSailTarball();
 
     const fixtureStudio = join(fixtureDir, "studio");
+    await copyDenseScene(fixtureStudio);
     const fixtureSolarPayload = join(fixtureDir, "fixture-solar-payload");
     const fixtureSolarAdapter = join(fixtureDir, "fixture-solar-adapter");
-    const fixtureScenePayload = join(fixtureDir, "fixture-scene-payload");
+    const fixtureScenePayload = join(realpathSync(fixtureDir), "fixture-scene-payload");
 
     const receipt = await prepareAppResources({
       studioRoot: fixtureStudio,
@@ -619,9 +395,8 @@ describe("prepareAppResources orchestrator integration and CLI parsing", () => {
       solarTarball: authenticSolarTarball,
       solarSailPayload: fixtureSolarPayload,
       solarSailAdapter: fixtureSolarAdapter,
-      sceneArchive: sceneArchive,
       scenePayload: fixtureScenePayload,
-      sceneBinding: binding,
+      target: "aarch64-apple-darwin",
       node: AUTH_NODE_PATH,
     });
 
@@ -632,7 +407,8 @@ describe("prepareAppResources orchestrator integration and CLI parsing", () => {
     assert.ok(receipt.receipts.solarSail.runtimeMemberCount >= 42);
     assert.equal(receipt.receipts.pairedV2Adapter, undefined, "partial preparation must not claim adapter closure");
     assert.ok(receipt.receipts.scene);
-    assert.equal(receipt.receipts.scene.schema, "tfsb.scene-payload-receipt-v1");
+    assert.equal(receipt.receipts.scene.schema, FRAMED_SCENE_BINDING);
+    assert.equal(receipt.receipts.scene.wireProtocol, "dense-frame-v1");
 
     assert.ok(existsSync(join(fixtureSolarPayload, "solar-sail-binding.json")));
     assert.ok(existsSync(join(fixtureScenePayload, "bin/scene-batch.js")));
@@ -915,7 +691,7 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
     const unexpected = async () => { resourceCalls += 1; throw new Error("unvalidated resource step"); };
     await assert.rejects(
       () => prepareAppResources({ buildInputs: suppliedInputs, studioRoot, _testOverrides: { prepareSidecar: unexpected,
-        prepareLoom: unexpected, prepareSolarSail: unexpected, prepareSceneFromSource: unexpected,
+        prepareLoom: unexpected, prepareSolarSail: unexpected,
         generateReleaseNotices: unexpected } }),
       /nonregular inventory member/,
     );
@@ -953,7 +729,7 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
     let calls = 0;
     const unexpected = async () => { calls += 1; throw new Error("unvalidated resource step"); };
     const overrides = { prepareSidecar: unexpected, prepareLoom: unexpected, prepareSolarSail: unexpected,
-      prepareSceneFromSource: unexpected, generateReleaseNotices: unexpected };
+      generateReleaseNotices: unexpected };
     for (const mutation of [false, true]) {
       suppliedInputs.dependencies = { previewModules: mutation ? validIdentity : "0".repeat(64) };
       if (mutation) await writeFile(join(previewModules, "fixture-dependency.json"), '{"changed":true}');
@@ -1044,78 +820,109 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
       const validSidecarManifest = {
         runtime: { sha256: runtimeSha256, size: runtimeBytes.length },
       };
-      const validSceneReceipt = await prepareSceneFromSource({
-        studioRoot: STUDIO_ROOT,
-        burstRoot: REPO_ROOT,
-        node: runtimePath,
-        destination: join(fixtureDir, "scene-payload"),
-        sourceIdentity: "a".repeat(64),
-        xmldomRoot: join(REPO_ROOT, "node_modules/@xmldom/xmldom"),
-        tomlRoot: join(REPO_ROOT, "node_modules/smol-toml"),
+      // The dense release payload stands in for a source build's framed payload:
+      // both carry a framed receipt that names the identity they were prepared for.
+      const scenePayloadDir = join(realpathSync(fixtureDir), "scene-payload");
+      const validSceneReceipt = await prepareReleaseScenePayload({
+        target: "aarch64-apple-darwin", node: runtimePath, destination: scenePayloadDir,
       });
+      const sourceCandidate = validSceneReceipt.sourceIdentity;
 
       // 1. Success case
       const pins = await assembleSourceBuildPins({
-        sourceCandidate: "a".repeat(64),
+        sourceCandidate,
         targetTriple: "aarch64-apple-darwin",
         sidecarManifest: validSidecarManifest,
         sceneReceipt: validSceneReceipt,
+        framedScenePayloadDir: scenePayloadDir,
         packagedRuntimeNodePath: runtimePath,
         loomPayloadDir: loomDir,
       });
+      assert.equal(pins.scene.schema, FRAMED_SCENE_BINDING);
       assert.equal(pins.scene.node.sha256, runtimeSha256);
       assert.equal(pins.scene.node.bytes, runtimeBytes.length);
       assert.equal(pins.loom.node.sha256, runtimeSha256);
       assert.equal(pins.loom.node.bytes, runtimeBytes.length);
 
-      // 2. Reject divergent scene.node.sha256
+      // 2. Reject a receipt that is not a framed (dense) Scene binding
       await assert.rejects(
         () => assembleSourceBuildPins({
-          sourceCandidate: "a".repeat(64),
+          sourceCandidate,
           targetTriple: "aarch64-apple-darwin",
           sidecarManifest: validSidecarManifest,
-          sceneReceipt: { node: { sha256: "mismatched-sha", bytes: runtimeBytes.length }, files: [] },
+          sceneReceipt: { ...validSceneReceipt, schema: "tfsb.nebular-scene-binding-v1" },
+          framedScenePayloadDir: scenePayloadDir,
+          packagedRuntimeNodePath: runtimePath,
+          loomPayloadDir: loomDir,
+        }),
+        /SOURCE_BUILD_PIN_INVARIANT_FAIL.*Scene receipt must be a framed \(dense\) Scene binding/
+      );
+
+      // 3. Reject a framed receipt without its payload directory
+      await assert.rejects(
+        () => assembleSourceBuildPins({
+          sourceCandidate,
+          targetTriple: "aarch64-apple-darwin",
+          sidecarManifest: validSidecarManifest,
+          sceneReceipt: validSceneReceipt,
+          packagedRuntimeNodePath: runtimePath,
+          loomPayloadDir: loomDir,
+        }),
+        /SOURCE_BUILD_PIN_INVARIANT_FAIL.*Framed Scene payload directory is required/
+      );
+
+      // 4. Reject divergent scene.node.sha256
+      await assert.rejects(
+        () => assembleSourceBuildPins({
+          sourceCandidate,
+          targetTriple: "aarch64-apple-darwin",
+          sidecarManifest: validSidecarManifest,
+          sceneReceipt: { ...validSceneReceipt, node: { ...validSceneReceipt.node, sha256: "mismatched-sha" } },
+          framedScenePayloadDir: scenePayloadDir,
           packagedRuntimeNodePath: runtimePath,
           loomPayloadDir: loomDir,
         }),
         /SOURCE_BUILD_PIN_INVARIANT_FAIL.*scene\.node runtime pin.*does not match/
       );
 
-      // 3. Reject divergent scene.node.bytes
+      // 5. Reject divergent scene.node.bytes
       await assert.rejects(
         () => assembleSourceBuildPins({
-          sourceCandidate: "a".repeat(64),
+          sourceCandidate,
           targetTriple: "aarch64-apple-darwin",
           sidecarManifest: validSidecarManifest,
-          sceneReceipt: { node: { sha256: runtimeSha256, bytes: 999999 }, files: [] },
+          sceneReceipt: { ...validSceneReceipt, node: { ...validSceneReceipt.node, bytes: 999999 } },
+          framedScenePayloadDir: scenePayloadDir,
           packagedRuntimeNodePath: runtimePath,
           loomPayloadDir: loomDir,
         }),
         /SOURCE_BUILD_PIN_INVARIANT_FAIL.*scene\.node runtime pin.*does not match/
       );
 
-      // 4. Reject divergent sidecarManifest.runtime.sha256
+      // 6. Reject divergent sidecarManifest.runtime.sha256
       await assert.rejects(
         () => assembleSourceBuildPins({
-          sourceCandidate: "a".repeat(64),
+          sourceCandidate,
           targetTriple: "aarch64-apple-darwin",
           sidecarManifest: { runtime: { sha256: "divergent-sidecar-sha", size: runtimeBytes.length } },
           sceneReceipt: validSceneReceipt,
+          framedScenePayloadDir: scenePayloadDir,
           packagedRuntimeNodePath: runtimePath,
           loomPayloadDir: loomDir,
         }),
         /SOURCE_BUILD_PIN_INVARIANT_FAIL.*sidecarManifest runtime/
       );
 
-      // 5. Reject divergent staged externalBin
+      // 7. Reject divergent staged externalBin
       const stagedBinPath = join(fixtureDir, "staged-service");
       await writeFile(stagedBinPath, "divergent-staged-bytes");
       await assert.rejects(
         () => assembleSourceBuildPins({
-          sourceCandidate: "a".repeat(64),
+          sourceCandidate,
           targetTriple: "aarch64-apple-darwin",
           sidecarManifest: validSidecarManifest,
           sceneReceipt: validSceneReceipt,
+          framedScenePayloadDir: scenePayloadDir,
           packagedRuntimeNodePath: runtimePath,
           loomPayloadDir: loomDir,
           stagedExternalBinPath: stagedBinPath,
@@ -1128,13 +935,18 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
 
     test("end-to-end Darwin portable-source binds packaged Node B to sidecar, scene, loom (!= A) while loom build step uses A", async () => {
       const { studioRoot, buildInputs, nodeStub, embeddedPath } = await createDeclaredFixture(TARGETS[0], "portable-source", AUTH_NODE_PATH);
+      // Source builds take the framed (dense) Scene input derived from the committed closure.
+      const sceneWork = await mkdtemp(join(realpathSync(tmpdir()), "declared-dense-scene-"));
+      buildInputs.framedScene = await prepareDenseSceneInput({
+        studioRoot: STUDIO_ROOT, sourceIdentity: buildInputs.source.identity, target: TARGETS[0].triple,
+        work: join(sceneWork, "input"),
+      });
 
       const nodeShaA = digest(await readFile(nodeStub));
       const nodeShaB = digest(await readFile(embeddedPath));
       assert.notEqual(nodeShaA, nodeShaB, "Test requires distinct identities for Node A and Node B");
 
       let loomBuildNodeReceived = null;
-      let scenePrepNodeReceived = null;
       let sidecarPrepNodeReceived = null;
 
       const testOverrides = {
@@ -1177,25 +989,14 @@ describe("Declared build inputs resource preparation and TDZ regression", () => 
           },
         }),
         generateReleaseNotices: async (opts) => ({ schema: "release-notices-receipt-v1" }),
-        prepareSceneFromSource: async (opts) => {
-          scenePrepNodeReceived = opts.node;
-          return prepareSceneFromSource({
-            studioRoot: STUDIO_ROOT,
-            burstRoot: REPO_ROOT,
-            node: opts.node,
-            destination: join(opts.studioRoot, "src-tauri/scene-payload"),
-            sourceIdentity: opts.sourceIdentity,
-            xmldomRoot: join(REPO_ROOT, "node_modules/@xmldom/xmldom"),
-            tomlRoot: join(REPO_ROOT, "node_modules/smol-toml"),
-          });
-        },
       };
 
-      const result = await prepareAppResources({ buildInputs, studioRoot, _testOverrides: testOverrides });
+      const result = await prepareAppResources({ buildInputs, studioRoot, _testOverrides: testOverrides })
+        .finally(() => rm(sceneWork, { recursive: true, force: true }));
       assert.equal(result.status, "pass");
       assert.equal(result.receipts.pairedV2Adapter.files.length, PAIRED_V2_ADAPTER_INVENTORY.length);
       assert.equal(loomBuildNodeReceived, nodeStub, "Loom build step MUST use build-time Node A");
-      assert.equal(scenePrepNodeReceived, embeddedPath, "Scene prep MUST use packaged Node B");
+      assert.equal(result.receipts.scene.schema, FRAMED_SCENE_BINDING, "Source builds ship the dense Scene worker");
       assert.equal(sidecarPrepNodeReceived, embeddedPath, "Sidecar prep MUST use packaged Node B");
 
       const pinsPath = join(studioRoot, "src-tauri/source-build-pins.json");
