@@ -2,10 +2,10 @@
   "schema": "tfsb.theme-lab-payload-binding-v1",
   "packageArchiveSha256": "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91",
   "node": {
-    "version": "22.23.5",
+    "version": "22.24.0",
     "target": "aarch64-apple-darwin",
-    "sha256": "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-    "bytes": 113024160
+    "sha256": "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+    "bytes": 113129696
   },
   "files": [
     {
