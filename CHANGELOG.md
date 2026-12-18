@@ -14,6 +14,8 @@
   build without the Scene workbench, which reports itself unavailable.
 - Update Vite from 8.2.4 to 8.2.6 (and Rolldown from 1.2.6 to 1.2.19) for
   GHSA-p4f5-76q4-ffq7, a critical advisory against Vite's development server.
+- Update semver from 7.8.5 to 7.8.6 in the Loom preview install for
+  GHSA-rfgr-cjwv-66j6, a ReDoS advisory in range parsing.
 - Fix the illustration panel staying on "Loading illustration preview…" with
   its buttons disabled when a derivative was previewed right after choosing an
   illustration, before the panel had replaced its preview manager.
