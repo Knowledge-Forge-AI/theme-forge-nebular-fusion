@@ -12,6 +12,9 @@
 - Archive builds for targets other than the three release targets
   (aarch64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu)
   build without the Scene workbench, which reports itself unavailable.
+- Update the embedded Node runtime from 22.23.5 to 22.24.0 (Undici 6.29.2) for
+  14 Node CVEs that the release Grype scan reports, 8 of them high. See
+  ADR 0037.
 - Update Vite from 8.2.4 to 8.2.6 (and Rolldown from 1.2.6 to 1.2.19) for
   GHSA-p4f5-76q4-ffq7, a critical advisory against Vite's development server.
 - Update semver from 7.8.5 to 7.8.6 in the Loom preview install for
