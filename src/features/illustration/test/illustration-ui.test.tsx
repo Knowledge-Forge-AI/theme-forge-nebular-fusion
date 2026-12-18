@@ -267,6 +267,39 @@ describe("read-only illustration panel", () => {
     expect(revoke).toHaveBeenCalledWith("blob:illustration-1");
   });
 
+  it("previews when clicked before the manager swap for a new selection runs", async () => {
+    stubBrowserPreviewPort();
+    let resolveSelection!: (value: { cancelled: false; illustration: PublicIllustrationSnapshot }) => void;
+    const bridge = {
+      source: "rust-tauri" as const,
+      selectIllustration: vi.fn(() => new Promise<{ cancelled: false; illustration: PublicIllustrationSnapshot }>((resolve) => { resolveSelection = resolve; })),
+      preview: vi.fn(async () => preview),
+      close: vi.fn(),
+    };
+    render(<IllustrationPanel bridge={bridge} hostStatus={readyStatus} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose illustration" }));
+    // Outside act, React commits the selection and runs its passive effects
+    // in separate scheduler tasks. Polling with setImmediate observes the
+    // commit before the manager-swap effect runs, and the click lands there.
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
+    const { setImmediate } = globalThis as unknown as { setImmediate: (callback: () => void) => void };
+    const actEnvironment = environment.IS_REACT_ACT_ENVIRONMENT;
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      resolveSelection({ cancelled: false, illustration: snapshot });
+      const ready = "Illustration ready. Choose a derivative to preview.";
+      for (let turn = 0; turn < 50 && screen.queryByText(ready) === null; turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(screen.queryByText(ready)).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Preview main" }));
+      await waitFor(() => expect(screen.getByAltText("Illustration derivative main")).toBeTruthy());
+      expect(screen.getByText("Illustration preview ready.")).toBeTruthy();
+    } finally {
+      environment.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+  });
+
   it("ignores a late preview response after a newer picker result", async () => {
     let resolvePreview!: (value: typeof preview) => void;
     const bridge = {
