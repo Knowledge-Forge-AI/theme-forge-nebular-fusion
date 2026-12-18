@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, realpathSync } from "node:fs";
 import { NODE_RELEASE_IDENTITY, measureNixSourceRuntime } from "../tools/node-runtime-authority.mjs";
-import { sceneRuntimeIdentity } from "../tools/scene-prepare.mjs";
+import { sceneRuntimeIdentity } from "../tools/framed-scene-prepare.mjs";
 import { hostTarget as host, policyNode } from "./support/nix-source-node.mjs";
 
 describe("Scene runtime identity", () => {

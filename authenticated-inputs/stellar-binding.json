@@ -172,13 +172,6 @@
     "status": "release-candidate"
   },
   "canonicalEpochMs": 1704067200000,
-  "scene": {
-    "status": "included-authenticated",
-    "filename": "scene-input.tgz",
-    "sha256": "658bb7d36042b828b1e41b10580d9e0872f2648e1f56d9426c4fa3084a6790c3",
-    "bytes": 218447,
-    "sourceTreeDigest": "608b94958cbdc30a43ad492ce92ee8e312f084e93c77a5d3e01e84e35617d9d8"
-  },
   "solarSail": {
     "name": "@knowledge-forge-ai/theme-forge-solar-sail",
     "version": "0.4.0",

@@ -24,7 +24,7 @@ import { nativeLauncher } from "./native-launcher.mjs";
 import { computeMaterialDigest, selectPayloadNativeRuntime, validateRuntimeMaterial } from "./native-runtime.mjs";
 import { defaultSnapshotReader, readRegularSnapshot, sha256 } from "./fs-snapshot.mjs";
 
-export const FIXED_ARCHIVE_TIME = 1704067200; // 2024-01-01T00:00:00Z, as rc-payloads.mjs
+export const FIXED_ARCHIVE_TIME = 1704067200; // 2024-01-01T00:00:00Z
 export const PACKAGE_MANIFEST_SCHEMA = "tfsb.nebular-package-manifest-v1";
 export const PACKAGE_MANIFEST_PROJECTION_SCHEMA = "tfsb.nebular-package-manifest-v2";
 const NATIVE_RUNTIME_ALIAS_PROJECTION_SCHEMA = "nebular-native-runtime-alias-projection-v1";

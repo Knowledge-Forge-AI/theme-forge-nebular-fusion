@@ -1,7 +1,7 @@
 {
-  "fileCount": 15,
-  "totalBytes": 6571631,
-  "treeDigest": "68e205ff04594f0f0eadef6c38d966e2270ae3a6d1a7b3869a43e6107905c7b2",
+  "fileCount": 14,
+  "totalBytes": 6352897,
+  "treeDigest": "d88edc478fa87a89996c5153f3bdb870fbac80206e92ffa33668a1a3dccf9b93",
   "files": [
     {
       "path": "core-tarball/knowledge-forge-ai-theme-forge-stellar-burst-0.8.0.tgz",
@@ -52,12 +52,6 @@
       "sha256": "5205e7813a2cdef0ce3d1103b71ab7a6c6931c371c67bcd188a2d7f6d7a1a825"
     },
     {
-      "path": "scene-tarball/scene-input.tgz",
-      "size": 218447,
-      "mode": 420,
-      "sha256": "658bb7d36042b828b1e41b10580d9e0872f2648e1f56d9426c4fa3084a6790c3"
-    },
-    {
       "path": "solar-sail-tarball/knowledge-forge-ai-theme-forge-solar-sail-0.4.0.tgz",
       "size": 178296,
       "mode": 420,
@@ -71,9 +65,9 @@
     },
     {
       "path": "stellar-binding.json",
-      "size": 8397,
+      "size": 8110,
       "mode": 420,
-      "sha256": "88e33126ea66ada6657b132f286d588dead70822e97c20f240b5a5f0cfc65a8f"
+      "sha256": "f01f1fe80490157c70624253d7445bb78c02ed63d8e900c038fa9218a0405427"
     },
     {
       "path": "tooling-tarball/node-build-types.tgz",

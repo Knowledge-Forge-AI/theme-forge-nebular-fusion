@@ -1,5 +1,5 @@
 // Maintained portable Node.js runtime authority for Darwin ARM64 and Linux arm64/x64.
-// Single source of truth for the official Node 22.23.5 embedded sidecar runtime.
+// Single source of truth for the official Node 22.24.0 embedded sidecar runtime.
 import { createHash } from "node:crypto";
 import {
   closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, unlinkSync, writeFileSync, writeSync,
@@ -25,47 +25,47 @@ import { validateDarwinLinkage } from "./darwin-linkage-validator.mjs";
 // Stellar Burst, Loom, Solar Sail and Terminal Nova trees and keeps describing their CI runtime. The
 // Nebular embedded sidecar runtime is owned here so that it can move independently of those trees.
 //
-// Official Node.js 22.23.5 (Jod LTS, 2026-11-11), with bundled Undici 6.29.1. Detached and cleartext
-// SHASUMS signatures were verified with the committed active release-key ring and the documented primary
+// Official Node.js 22.24.0 (Jod LTS, 2026-12-07), with bundled Undici 6.29.2. The cleartext SHASUMS
+// signature was verified with the committed active release-key ring and the documented primary
 // fingerprint. All three archive digests matched the signed entries; executable bodies were measured.
 // These input measurements are separate from the required native runtime probes and qualification.
-// Decision record: ADR 0033 (Node and Loom preview security refresh).
+// Decision record: ADR 0037 (Node 22.24.0 runtime security refresh).
 /** @type {Readonly<NodeReleaseIdentity>} */
 export const NODE_RELEASE_IDENTITY = Object.freeze({
-  version: "22.23.5",
-  darwinArm64TarballSha256: "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d",
-  nodeExecutableSha256: "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-  nodeExecutableSize: 113_024_160,
+  version: "22.24.0",
+  darwinArm64TarballSha256: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+  nodeExecutableSha256: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+  nodeExecutableSize: 113_129_696,
   v8: "12.4.254.21-node.57",
-  undici: "6.29.1",
+  undici: "6.29.2",
   target: "aarch64-apple-darwin",
-  tarballName: "node-v22.23.5-darwin-arm64.tar.gz",
-  archiveUrl: "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-arm64.tar.gz",
-  shasumsSha256: "fa48c3ebf4d3246b12090c0a5e0de342b65c7a035737d5fc7d24d6af8c60b884",
+  tarballName: "node-v22.24.0-darwin-arm64.tar.gz",
+  archiveUrl: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+  shasumsSha256: "378adb393ae504c7e39952631381e3b59139ab686c1a0222ee6dc7a6130087e5",
   signingKeyFingerprint: "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356", // betterleaks:allow -- public Node.js release signing-key fingerprint
   signingKeyReleaser: "Antoine du Hamel <duhamelantoine1995@gmail.com>",
   targets: Object.freeze({
     "aarch64-apple-darwin": Object.freeze({
-      archive: "node-v22.23.5-darwin-arm64.tar.gz",
-      archiveSha256: "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d",
-      executableSha256: "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-      executableSize: 113_024_160,
+      archive: "node-v22.24.0-darwin-arm64.tar.gz",
+      archiveSha256: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+      executableSha256: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+      executableSize: 113_129_696,
       platform: "darwin",
       arch: "arm64",
     }),
     "aarch64-unknown-linux-gnu": Object.freeze({
-      archive: "node-v22.23.5-linux-arm64.tar.xz",
-      archiveSha256: "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
-      executableSha256: "bb71f797d1b3d156d012c59b152c413cf7d4940156cafcde28f1731201ceaf1c",
-      executableSize: 122_295_568,
+      archive: "node-v22.24.0-linux-arm64.tar.xz",
+      archiveSha256: "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152",
+      executableSha256: "1c6d564647e74cc38562d7d7b163a7bd81261a67a2adbe2b535129f0b560a7a4",
+      executableSize: 122_187_976,
       platform: "linux",
       arch: "arm64",
     }),
     "x86_64-unknown-linux-gnu": Object.freeze({
-      archive: "node-v22.23.5-linux-x64.tar.xz",
-      archiveSha256: "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
-      executableSha256: "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
-      executableSize: 124_909_296,
+      archive: "node-v22.24.0-linux-x64.tar.xz",
+      archiveSha256: "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2",
+      executableSha256: "72e21d4997cdf1d1b4046a02d2d8556a5efae6d1d734d077674bc6b1e83a117e",
+      executableSize: 124_721_368,
       platform: "linux",
       arch: "x64",
     }),
@@ -81,7 +81,7 @@ export const EXPECTED_EXECUTABLE_SIZE = NODE_RELEASE_IDENTITY.nodeExecutableSize
 export const EXPECTED_V8_VERSION = NODE_RELEASE_IDENTITY.v8;
 export const EXPECTED_TARGET = NODE_RELEASE_IDENTITY.target;
 
-// Primary release signer for official Node.js 22.23.5
+// Primary release signer for official Node.js 22.24.0
 export const PRIMARY_SIGNING_KEY_FINGERPRINT = NODE_RELEASE_IDENTITY.signingKeyFingerprint;
 export const PRIMARY_SIGNING_RELEASER = NODE_RELEASE_IDENTITY.signingKeyReleaser;
 
@@ -225,7 +225,7 @@ function probeNode(command, displayPath) {
 }
 
 /**
- * Validates that an executable is the exact official portable Node 22.23.5 Darwin ARM64 runtime.
+ * Validates that an executable is the exact official portable Node 22.24.0 Darwin ARM64 runtime.
  * @param {string} executablePath
  * @param {DarwinValidationOptions} [options]
  * @returns {{ valid: boolean, version: string, v8: string, sha256: string, size: number, target: string }}
