@@ -77,7 +77,8 @@ Recompile the scene before saving or exporting a derivative.
 ## Ceilings and semantics
 
 Control 64 KiB; edits 64 typed operations/1 MiB and resulting input 8 MiB;
-scene/SVG import and canonical JSON 8 MiB; generated SVG preview **4 MiB**;
+scene import and canonical JSON 8 MiB; SVG import 16,000,000 bytes (dense worker);
+generated SVG preview **4 MiB**;
 transport stdin 16 MiB, stdout 32 MiB, stderr 64 KiB; engine deadline 10 seconds.
 Status excludes SVG/packet bodies and is bounded to 16 MiB. Terminate/reap deadline
 3 seconds; unproven cleanup disables execution. Packet ceiling 16 MiB, text 64 KiB,
@@ -169,13 +170,16 @@ Native verification recompiles the candidate and compares these fields before is
 an expiring local handle. Importing a packet never issues that handle or adopts a scene.
 
 The fixed engine identity is `tfsb.vector-scene-v1:1:1`, authenticated by the separate
-payload binding. Full source/snapshot option values are compared, including absence.
+dense payload binding. Full source/snapshot option values are compared, including absence.
 Save As rebinds to a digest of native file identity and invalidates other plans and
 verification. Disposed sessions permanently close their runner and cannot restart.
 
-Public composition requires the explicit `--scene-package` archive for a buildable
-scene candidate; no published 0.5 package is inferred. The archive is transported under
-`authenticated-inputs/scene-tarball/scene-input.tgz`; generated `src-tauri/scene-payload`
-is ignored and excluded from source membership. `scene-prepare.mjs` verifies the pin
-before extraction, and `scene-clean.mjs` authenticates the exact generated tree before
-cleanup. Archive production uses `scene-input-build.mjs` with explicit input tarballs.
+The worker is the dense ("framed") worker, which speaks `dense-frame-v1`; the
+stock JSON-protocol worker was removed after the 0.9.0 release
+(`docs/specs/dense-scene-production-build.md`). Its closure is built from pinned
+archives by `tools/dense-scene-build.mjs` and committed under `tools/dense-scene/`.
+Archive builds bind the payload to `dense-release/<target>.json`, which
+`tools/dense-scene-release.mjs` derives from the closure; source builds bind the
+framed receipt in `source-build-pins.json`. Generated `src-tauri/scene-payload` is
+ignored and excluded from source membership. An archive build for a target without a
+release binding has no Scene worker and reports the workbench unavailable.

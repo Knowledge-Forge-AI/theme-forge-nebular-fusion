@@ -28,8 +28,8 @@ import {
   measureNixSourceRuntime,
 } from "../tools/node-runtime-authority.mjs";
 
-const FIXTURE_SHASUMS = fileURLToPath(new URL("./fixtures/node-v22.23.5/SHASUMS256.txt.asc", import.meta.url));
-const FIXTURE_SHASUMS_SHA256 = "fa48c3ebf4d3246b12090c0a5e0de342b65c7a035737d5fc7d24d6af8c60b884";
+const FIXTURE_SHASUMS = fileURLToPath(new URL("./fixtures/node-v22.24.0/SHASUMS256.txt.asc", import.meta.url));
+const FIXTURE_SHASUMS_SHA256 = "378adb393ae504c7e39952631381e3b59139ab686c1a0222ee6dc7a6130087e5";
 const DIST_DIR = process.env.NEBULAR_NODE_DIST_DIR;
 const QUALIFICATION = process.env.NEBULAR_NODE_AUTH_QUALIFICATION === "1";
 const LINUX_EXECUTABLES = process.env.NEBULAR_NODE_LINUX_EXECUTABLES; // "<triple>=<path>[,<triple>=<path>]"
@@ -68,24 +68,24 @@ afterEach(() => {
 });
 
 describe("embedded Node runtime identity", () => {
-  it("keeps the accepted Node 22.23.5 / Undici 6.29.1 authority unchanged", () => {
+  it("keeps the accepted Node 22.24.0 / Undici 6.29.2 authority unchanged", () => {
     expect(JSON.parse(JSON.stringify(NODE_RELEASE_IDENTITY))).toEqual({
-      version: "22.23.5",
-      darwinArm64TarballSha256: "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d",
-      nodeExecutableSha256: "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-      nodeExecutableSize: 113024160,
+      version: "22.24.0",
+      darwinArm64TarballSha256: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+      nodeExecutableSha256: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+      nodeExecutableSize: 113129696,
       v8: "12.4.254.21-node.57",
-      undici: "6.29.1",
+      undici: "6.29.2",
       target: "aarch64-apple-darwin",
-      tarballName: "node-v22.23.5-darwin-arm64.tar.gz",
-      archiveUrl: "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-arm64.tar.gz",
-      shasumsSha256: "fa48c3ebf4d3246b12090c0a5e0de342b65c7a035737d5fc7d24d6af8c60b884",
+      tarballName: "node-v22.24.0-darwin-arm64.tar.gz",
+      archiveUrl: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+      shasumsSha256: "378adb393ae504c7e39952631381e3b59139ab686c1a0222ee6dc7a6130087e5",
       signingKeyFingerprint: "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356", // betterleaks:allow -- public Node.js release signing-key fingerprint
       signingKeyReleaser: "Antoine du Hamel <duhamelantoine1995@gmail.com>",
       targets: {
-        "aarch64-apple-darwin": { archive: "node-v22.23.5-darwin-arm64.tar.gz", archiveSha256: "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d", executableSha256: "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8", executableSize: 113024160, platform: "darwin", arch: "arm64" },
-        "aarch64-unknown-linux-gnu": { archive: "node-v22.23.5-linux-arm64.tar.xz", archiveSha256: "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09", executableSha256: "bb71f797d1b3d156d012c59b152c413cf7d4940156cafcde28f1731201ceaf1c", executableSize: 122295568, platform: "linux", arch: "arm64" },
-        "x86_64-unknown-linux-gnu": { archive: "node-v22.23.5-linux-x64.tar.xz", archiveSha256: "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8", executableSha256: "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd", executableSize: 124909296, platform: "linux", arch: "x64" },
+        "aarch64-apple-darwin": { archive: "node-v22.24.0-darwin-arm64.tar.gz", archiveSha256: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b", executableSha256: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92", executableSize: 113129696, platform: "darwin", arch: "arm64" },
+        "aarch64-unknown-linux-gnu": { archive: "node-v22.24.0-linux-arm64.tar.xz", archiveSha256: "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152", executableSha256: "1c6d564647e74cc38562d7d7b163a7bd81261a67a2adbe2b535129f0b560a7a4", executableSize: 122187976, platform: "linux", arch: "arm64" },
+        "x86_64-unknown-linux-gnu": { archive: "node-v22.24.0-linux-x64.tar.xz", archiveSha256: "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2", executableSha256: "72e21d4997cdf1d1b4046a02d2d8556a5efae6d1d734d077674bc6b1e83a117e", executableSize: 124721368, platform: "linux", arch: "x64" },
       },
     });
     expect(sha256(bytesOf(FIXTURE_SHASUMS))).toBe(FIXTURE_SHASUMS_SHA256);
@@ -239,7 +239,7 @@ describe("staged no-clobber adoption of the authenticated download", () => {
     const p = paths();
     const beforeAdoption = ({ staged }) => writeFileSync(staged.tarball, "replaced archive");
     await expect(authenticateDarwinNodeDownload({ downloadDir: p.dir, outputNodePath: p.node, verify: fakeVerifier(files).verify, expected, beforeAdoption }))
-      .rejects.toThrow(/Staged node-v22\.23\.5-darwin-arm64\.tar\.gz changed after authentication/);
+      .rejects.toThrow(/Staged node-v22\.24\.0-darwin-arm64\.tar\.gz changed after authentication/);
     for (const path of [p.shasums, p.tarball, p.node]) expect(absent(path)).toBe(true);
   });
 
@@ -285,7 +285,7 @@ describe("maintained authenticity chain (shared verifier, signed SHASUMS)", () =
 
   it("rejects a tampered signed SHASUMS manifest before anything is adopted", async () => {
     const p = paths();
-    const tampered = signedSums().toString("utf8").replace("e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d", "0".repeat(64));
+    const tampered = signedSums().toString("utf8").replace("3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b", "0".repeat(64));
     await expect(authenticateDarwinNodeDownload({ downloadDir: p.dir, outputNodePath: p.node, fetchImpl: serve({ "SHASUMS256.txt.asc": tampered, [EXPECTED_TARBALL_NAME]: "archive" }) }))
       .rejects.toThrow(/\[NODE_AUTH_FAIL\] PGP signature verification failed/);
     expectNothingAdopted(p);
@@ -295,7 +295,7 @@ describe("maintained authenticity chain (shared verifier, signed SHASUMS)", () =
     for (const archive of [Buffer.from("not the official archive"), Buffer.alloc(0)]) {
       const p = paths();
       await expect(authenticateDarwinNodeDownload({ downloadDir: p.dir, outputNodePath: p.node, fetchImpl: serve({ "SHASUMS256.txt.asc": signedSums(), [EXPECTED_TARBALL_NAME]: archive }) }))
-        .rejects.toThrow(/\[NODE_AUTH_FAIL\] Tarball 'node-v22\.23\.5-darwin-arm64\.tar\.gz' SHA-256 '[0-9a-f]{64}' does not match verified checksum 'e7131995/);
+        .rejects.toThrow(/\[NODE_AUTH_FAIL\] Tarball 'node-v22\.24\.0-darwin-arm64\.tar\.gz' SHA-256 '[0-9a-f]{64}' does not match verified checksum '3c50870c/);
       expectNothingAdopted(p);
       rmSync(p.dir, { recursive: true, force: true });
     }
@@ -334,7 +334,7 @@ describe("maintained authenticity chain (shared verifier, signed SHASUMS)", () =
     expect(downloaded.signature.fingerprint).toBe(NODE_RELEASE_IDENTITY.signingKeyFingerprint);
     expect(downloaded.tarball).toEqual({ filename: EXPECTED_TARBALL_NAME, sha256: NODE_RELEASE_IDENTITY.darwinArm64TarballSha256, verifiedAgainstShasums: true });
     expect(downloaded.executable).toEqual({ filename: "node-authenticated", sha256: NODE_RELEASE_IDENTITY.nodeExecutableSha256, size: NODE_RELEASE_IDENTITY.nodeExecutableSize });
-    expect(downloaded.embeddedRuntime.undici).toBe("6.29.1");
+    expect(downloaded.embeddedRuntime.undici).toBe("6.29.2");
     expect(sha256(bytesOf(p.node))).toBe(NODE_RELEASE_IDENTITY.nodeExecutableSha256);
     expect(sha256(bytesOf(p.shasums))).toBe(FIXTURE_SHASUMS_SHA256);
 
@@ -365,7 +365,7 @@ describe("Linux runtime archive authentication (hosted Linux release-candidate l
 
   it("verifies the signature through the shared verifier and then rejects an archive that is not the verified one", async () => {
     const staged = stage(Buffer.from("not the official archive"));
-    await expect(authenticateLinuxNodeArchive(staged)).rejects.toThrow(/\[NODE_AUTH_FAIL\] node-v22\.23\.5-linux-arm64\.tar\.xz SHA-256 [0-9a-f]{64} does not match the verified checksum/);
+    await expect(authenticateLinuxNodeArchive(staged)).rejects.toThrow(/\[NODE_AUTH_FAIL\] node-v22\.24\.0-linux-arm64\.tar\.xz SHA-256 [0-9a-f]{64} does not match the verified checksum/);
     expect(absent(staged.outputNodePath)).toBe(true);
     expect(readdirSync(join(staged.dir, "out")).filter((name) => name.startsWith(".node-linux-"))).toEqual([]);
   }, 60_000);
@@ -391,7 +391,7 @@ describe("Linux runtime archive authentication (hosted Linux release-candidate l
       const identity = NODE_RELEASE_IDENTITY.targets[triple];
       const staged = stage(bytesOf(join(DIST_DIR, identity.archive)), bytesOf(FIXTURE_SHASUMS), triple);
       const receipt = await authenticateLinuxNodeArchive(staged);
-      expect(receipt).toMatchObject({ schema: "nebular.linux-node-authenticity-v1", target: triple, nodeVersion: "22.23.5", undici: "6.29.1",
+      expect(receipt).toMatchObject({ schema: "nebular.linux-node-authenticity-v1", target: triple, nodeVersion: "22.24.0", undici: "6.29.2",
         archive: { name: identity.archive, sha256: identity.archiveSha256 }, executable: { sha256: identity.executableSha256, size: identity.executableSize } });
       expect(receipt.signature.fingerprint).toBe(NODE_RELEASE_IDENTITY.signingKeyFingerprint);
       expect(sha256(bytesOf(staged.outputNodePath))).toBe(identity.executableSha256);

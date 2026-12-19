@@ -10,18 +10,20 @@ use sha2::{Digest, Sha256};
 
 use crate::errors::{StudioCommandError, StudioReasonCode, StudioResult};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+/// The Scene worker's wire protocol. Only the dense worker exists: a binding
+/// that names another protocol does not parse, and a Scene binding that names
+/// none is refused by `verify`.
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum SceneWireProtocol {
-    #[default]
-    Json,
     DenseFrameV1,
 }
 
 #[derive(Deserialize)]
 struct Binding {
+    // Scene bindings name their wire protocol; the Loom binding names none.
     #[serde(default, rename = "wireProtocol")]
-    wire_protocol: SceneWireProtocol,
+    wire_protocol: Option<SceneWireProtocol>,
     node: Runtime,
     files: Vec<Member>,
 }
@@ -138,14 +140,11 @@ fn target_runtime(binding: Binding) -> StudioResult<Binding> {
     Ok(binding)
 }
 
+// An archive build for a target without a committed dense binding has no Scene
+// worker: the workbench reports the artifact unavailable, as for an absent payload.
 #[cfg(all(not(nebular_source_build), not(nebular_release_scene)))]
 fn scene_binding() -> StudioResult<Binding> {
-    target_runtime(
-        serde_json::from_str(include_str!(
-            "../../../protocol/scene-workbench-v1/payload-binding.json"
-        ))
-        .map_err(|_| invalid())?,
-    )
+    Err(invalid())
 }
 
 // Release builds for a target with a committed dense binding ship the dense
@@ -177,6 +176,7 @@ fn loom_binding() -> StudioResult<Binding> {
 
 pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<SceneWireProtocol> {
     let binding: Binding = scene_binding()?;
+    let wire_protocol = binding.wire_protocol.ok_or_else(invalid)?;
     let root = adapter
         .parent()
         .and_then(Path::parent)
@@ -207,18 +207,14 @@ pub(crate) fn verify(node: &Path, adapter: &Path) -> StudioResult<SceneWireProto
         }
         authenticate_file(&root.join(member.path), member.bytes, &member.sha256)?;
     }
-    Ok(binding.wire_protocol)
+    Ok(wire_protocol)
 }
 
-/// The WebP helper in a verified framed Scene payload. Only the dense worker
-/// ships one; the stock payload reports the capability unavailable.
+/// The WebP helper in a verified framed Scene payload. A binding without the
+/// helper reports the capability unavailable.
 pub(crate) fn authenticate_webp_worker(node: &Path, adapter: &Path) -> StudioResult<PathBuf> {
     const MEMBER: &str = "bin/scene-webp-worker.mjs";
-    if !matches!(verify(node, adapter)?, SceneWireProtocol::DenseFrameV1) {
-        return Err(StudioCommandError::new(
-            StudioReasonCode::SidecarArtifactUnavailable,
-        ));
-    }
+    verify(node, adapter)?;
     if !scene_binding()?
         .files
         .iter()

@@ -464,38 +464,26 @@ impl SceneState {
         let svg_text = String::from_utf8(bytes)
             .map_err(|_| StudioCommandError::new(StudioReasonCode::ProtocolInvalid))?;
 
-        let mut import = self.shared.runner.import_svg(&svg_text)?;
+        let import = self.shared.runner.import_svg(&svg_text)?;
         let invalid = || StudioCommandError::new(StudioReasonCode::SidecarProtocolInvalid);
         let supported =
             import.valid && import.classification.as_deref() == Some("SUPPORTED_IMPORT");
-        let dense = matches!(
-            import.wire_protocol,
-            crate::sidecar::scene_artifact::SceneWireProtocol::DenseFrameV1
-        );
         let draft = if !supported {
             self.lock()?.cancel_replacement_intent(reservation);
             None
         } else {
-            let scene = if dense {
-                let canonical = import.canonical_json.as_deref().ok_or_else(invalid)?;
-                serde_json::from_str::<VectorScene>(canonical).map_err(|_| invalid())?
-            } else {
-                import.imported_scene.take().ok_or_else(invalid)?
-            };
-            if dense
-                && (svg_text.len() > MAX_SVG_FILE_BYTES
-                    || import.reviewed_compact
-                    || scene.has_contour_pairs())
+            // The dense worker returns the reviewed scene and its compiled SVG
+            // in one reply; no second compile is needed.
+            let canonical = import.canonical_json.as_deref().ok_or_else(invalid)?;
+            let scene = serde_json::from_str::<VectorScene>(canonical).map_err(|_| invalid())?;
+            if (svg_text.len() > MAX_SVG_FILE_BYTES
+                || import.reviewed_compact
+                || scene.has_contour_pairs())
                 && import.svg.as_deref() != Some(svg_text.as_str())
             {
                 return Err(invalid());
             }
-            let legacy_compile = if dense {
-                None
-            } else {
-                Some(self.shared.runner.compile(&scene, false)?)
-            };
-            let output = legacy_compile.as_ref().unwrap_or(&import);
+            let output = &import;
             if !output.valid {
                 return Err(invalid());
             }
@@ -512,7 +500,7 @@ impl SceneState {
             session.invalidate_evidence();
             session.token_snapshot_id = None;
             session.current_scene = scene;
-            session.compact_paths = dense && import.reviewed_compact;
+            session.compact_paths = import.reviewed_compact;
             session.source_id = Some(source_id);
             session.source_display_name = display_name(&path);
             session.source_path = Some(path);

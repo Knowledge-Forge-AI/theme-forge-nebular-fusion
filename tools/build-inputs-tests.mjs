@@ -829,7 +829,7 @@ test("NIX_STORE rejects arbitrary paths and NIX_BUILD_TOP requires existing abso
   await assert.rejects(createBuildSettings({ environment: { NIX_BUILD_TOP: "/nonexistent/path/for/build/top" } }), /ENOENT/);
 });
 
-test("createBuildInputs generates valid build inputs with explicit settings from observations", async t => {
+test("createBuildInputs refuses a source without the dense Scene closure or an explicit framedScene input", async t => {
   const { root, inputs } = await fixture(t);
   const npm = join(root, "npm-cli");
   await writeFile(npm, "npm");
@@ -861,10 +861,8 @@ test("createBuildInputs generates valid build inputs with explicit settings from
       environment: {},
     },
   };
-  const created = await createBuildInputs(spec);
-  assert.ok(created.settings);
-  assert.equal(created.schema, "nebular-build-inputs-v1");
-  await validateBuildInputs(created);
+  // Source builds ship only the dense Scene worker; there is no stock route to fall back to.
+  await assert.rejects(createBuildInputs(spec), /Source builds require the dense Scene closure/);
 });
 
 test("createBuildInputs derives the dense Scene input when the source carries the closure", async t => {
@@ -890,6 +888,8 @@ test("createBuildInputs derives the dense Scene input when the source carries th
     framedSceneWork: work,
   };
   const created = await createBuildInputs(spec);
+  assert.ok(created.settings);
+  assert.equal(created.schema, "nebular-build-inputs-v1");
   assert.equal(created.framedScene.schema, "nebular-framed-scene-build-input-v1");
   assert.ok(created.framedScene.root.startsWith(work));
   const validated = await validateBuildInputs(created);

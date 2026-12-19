@@ -5,16 +5,16 @@
   "manifestSha256": "16ed31d9f53cdc0940f6a6cdf40efb569abe51f815ba074e1a99b97825fdf5d4",
   "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "node": {
-    "version": "22.23.5",
+    "version": "22.24.0",
     "target": "x86_64-unknown-linux-gnu",
-    "sha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
-    "bytes": 124909296
+    "sha256": "72e21d4997cdf1d1b4046a02d2d8556a5efae6d1d734d077674bc6b1e83a117e",
+    "bytes": 124721368
   },
   "runtime": {
-    "version": "22.23.5",
+    "version": "22.24.0",
     "target": "x86_64-unknown-linux-gnu",
-    "sha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
-    "bytes": 124909296
+    "sha256": "72e21d4997cdf1d1b4046a02d2d8556a5efae6d1d734d077674bc6b1e83a117e",
+    "bytes": 124721368
   },
   "adapterSha256": "b65a97e9e3e3ae1bb769b835782fecf9496221d20024e6bf96f3d7718c123fee",
   "files": [

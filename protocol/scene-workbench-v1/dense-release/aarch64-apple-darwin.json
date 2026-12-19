@@ -5,16 +5,16 @@
   "manifestSha256": "e661347fc502b8d8208fe331bb759e1b6ab3e19cfa5be96dafc710531f084ed9",
   "coreArchiveSha256": "c14ad7c1241381045aec91bb99ea8506e4f92c5df05cec247bb7bb1b7ae7cbe8",
   "node": {
-    "version": "22.23.5",
+    "version": "22.24.0",
     "target": "aarch64-apple-darwin",
-    "sha256": "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-    "bytes": 113024160
+    "sha256": "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+    "bytes": 113129696
   },
   "runtime": {
-    "version": "22.23.5",
+    "version": "22.24.0",
     "target": "aarch64-apple-darwin",
-    "sha256": "ff9365ccf73e95b7ac69867418124973addde63043650c0db96bd6a722c53cd8",
-    "bytes": 113024160
+    "sha256": "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+    "bytes": 113129696
   },
   "adapterSha256": "b65a97e9e3e3ae1bb769b835782fecf9496221d20024e6bf96f3d7718c123fee",
   "files": [

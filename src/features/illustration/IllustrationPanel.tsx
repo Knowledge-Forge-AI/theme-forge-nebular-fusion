@@ -80,8 +80,10 @@ export function IllustrationPanel({
   useEffect(() => {
     const manager = ready ? new IllustrationPreviewManager() : undefined;
     managerRef.current = manager;
+    // Selection and the reset effect advance requestGeneration themselves. Not
+    // advancing it here keeps a preview requested just before this effect
+    // runs from being cancelled with the panel left busy.
     return () => {
-      requestGeneration.current += 1;
       if (managerRef.current === manager) managerRef.current = undefined;
       manager?.dispose();
     };
@@ -126,14 +128,17 @@ export function IllustrationPanel({
 
   const showPreview = async (derivative: PublicIllustrationDerivative) => {
     if (snapshot === undefined || !isPreviewEligible(derivative)) return;
-    const manager = managerRef.current;
-    if (manager === undefined) return;
+    if (managerRef.current === undefined) return;
     const generation = ++requestGeneration.current;
     setBusy(true);
     setMessage("Loading illustration preview…");
     try {
       const response = await bridge.preview({ derivativeHandle: derivative.derivativeHandle });
       if (generation !== requestGeneration.current) return;
+      // Bind to the manager current when the response arrives: the one current
+      // at the click may have been replaced for this same snapshot since.
+      const manager = managerRef.current;
+      if (manager === undefined) return;
       const url = await manager.replace(
         response,
         previewDescriptorFromSnapshot(derivative),

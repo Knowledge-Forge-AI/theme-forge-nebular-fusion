@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { DEFAULT_TARGET, OPTIONAL_SCENE_RESOURCE, SOLAR_SAIL_RESOURCE } from "./verify-tauri-resource-closure.mjs";
 import { verifyPairedV2AdapterDirectory } from "../paired-v2-adapter-prepare.mjs";
 import { deriveReleaseSceneBinding, releaseBindingPath } from "../dense-scene-release.mjs";
-import { verifyFramedScenePayload } from "../framed-scene-prepare.mjs";
+import { FRAMED_SCENE_BINDING, validateFramedSceneBinding, verifyFramedScenePayload } from "../framed-scene-prepare.mjs";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const STUDIO_ROOT = existsSync(join(REPO_ROOT, "apps/studio/src-tauri/tauri.conf.json")) ? join(REPO_ROOT, "apps/studio") : REPO_ROOT;
 
@@ -32,7 +32,7 @@ const STUDIO_ROOT = existsSync(join(REPO_ROOT, "apps/studio/src-tauri/tauri.conf
 /** @typedef {{name: string, version: string, packageJsonSha256: string, inventoryDigest: string, runtimeMemberCount: number}} SolarSailBinding */
 /** @typedef {{pin: SolarSailBuildPin, route: SolarSailRoute, sourceCandidate: string | null, pinSha256: string, pinPath: string, inventory: Array<{path: string, size: number, sha256: string}>, binding: SolarSailBinding}} SolarSailVerification */
 /** @typedef {"structured-source" | "published-archive"} SceneRoute */
-/** @typedef {{schema: string, engineSchema: string, capability: string, compatibility: number, compilerLevel: number, metadataVersion: string, sha256: string, bytes: number, sourceTreeDigest?: string, sourceIdentity?: string, runtime: {version: string, target: string, sha256: string, bytes: number}, node: {version: string, target: string, sha256: string, bytes: number}, adapterSha256: string, files: Array<{path: string, bytes: number, sha256: string}>, inventory?: Array<{path: string, bytes: number, sha256: string}>, fileCount?: number}} SceneBinding */
+/** @typedef {{schema: string, wireProtocol: string, sourceIdentity: string, manifestSha256: string, coreArchiveSha256: string, sha256: string, bytes: number, runtime: {version: string, target: string, sha256: string, bytes: number}, node: {version: string, target: string, sha256: string, bytes: number}, adapterSha256: string, files: Array<{path: string, bytes: number, sha256: string}>, inventory: Array<{path: string, bytes: number, sha256: string}>, fileCount: number}} SceneBinding */
 /** @typedef {{binding: SceneBinding, route: SceneRoute, sourceCandidate: string | null, pinSha256: string, pinPath: string, inventory: Array<{path: string, size: number, sha256: string}>, receipt: JsonRecord}} SceneVerification */
 
 // The maintained Solar Sail producer's EXPECTED_SOLAR_SAIL_INVENTORY_DIGEST is
@@ -216,29 +216,17 @@ export async function verifySolarSailPayloads({ preparedPath, packedPath, route,
 }
 
 /**
- * Loads the one Scene authority for the selected resource route. The archive
- * route is pinned to the retained historical protocol binding; the structured
- * route consumes the complete Scene receipt emitted by prepare-app-resources.
+ * Loads the structured-source Scene authority: the framed (dense) Scene receipt
+ * that prepare-app-resources records in source-build-pins.json.
  *
- * @param {{route: SceneRoute, sourceCandidate?: string, pinPath?: string}} options
- * @returns {Promise<{binding: SceneBinding, route: SceneRoute, sourceCandidate: string | null, pinSha256: string, pinPath: string}>}
+ * @param {{sourceCandidate?: string, pinPath?: string}} options
+ * @returns {Promise<{binding: SceneBinding, route: SceneRoute, sourceCandidate: string, pinSha256: string, pinPath: string}>}
  */
-async function loadSceneBinding({ route, sourceCandidate, pinPath: suppliedPinPath }) {
-  if (route === "structured-source") {
-    if (typeof sourceCandidate !== "string" || !/^[0-9a-f]{64}$/u.test(sourceCandidate)) {
-      throw new Error("[SCENE_PIN_FAIL] Structured-source verification requires an independently supplied SHA-256 source candidate");
-    }
-  } else if (sourceCandidate !== undefined) {
-    throw new Error("[SCENE_PIN_FAIL] sourceCandidate is only valid for the structured-source Scene route");
+async function loadSourceSceneBinding({ sourceCandidate, pinPath: suppliedPinPath }) {
+  if (typeof sourceCandidate !== "string" || !/^[0-9a-f]{64}$/u.test(sourceCandidate)) {
+    throw new Error("[SCENE_PIN_FAIL] Structured-source verification requires an independently supplied SHA-256 source candidate");
   }
-
-  const scenePrepareScript = join(STUDIO_ROOT, "tools/scene-prepare.mjs");
-  if (!existsSync(scenePrepareScript)) throw new Error(`[SCENE_PIN_FAIL] Maintained Scene preparer missing at ${scenePrepareScript}`);
-  const { sceneBinding: maintainedBinding, validateStructuredSceneBinding } = await import(pathToFileURL(scenePrepareScript).href);
-  const defaultPinPath = route === "structured-source"
-    ? join(STUDIO_ROOT, "src-tauri/source-build-pins.json")
-    : join(STUDIO_ROOT, "protocol/scene-workbench-v1/payload-binding.json");
-  const pinPath = resolve(suppliedPinPath ?? defaultPinPath);
+  const pinPath = resolve(suppliedPinPath ?? join(STUDIO_ROOT, "src-tauri/source-build-pins.json"));
   let pinBytes;
   let parsed;
   try {
@@ -249,76 +237,23 @@ async function loadSceneBinding({ route, sourceCandidate, pinPath: suppliedPinPa
     throw new Error(`[SCENE_PIN_FAIL] Unable to read ${pinPath}: ${detail}`);
   }
   if (!isRecord(parsed)) throw new Error(`[SCENE_PIN_FAIL] ${pinPath} must contain a JSON object`);
-  const bindingValue = route === "structured-source" ? parsed.scene : parsed;
-  if (!isRecord(bindingValue)) throw new Error(`[SCENE_PIN_FAIL] ${pinPath} does not contain the ${route} Scene binding authority`);
-  const binding = /** @type {SceneBinding} */ (bindingValue);
-
-  if (binding.schema !== maintainedBinding.schema
-    || binding.engineSchema !== maintainedBinding.engineSchema
-    || binding.capability !== maintainedBinding.capability
-    || binding.compatibility !== maintainedBinding.compatibility
-    || binding.compilerLevel !== maintainedBinding.compilerLevel
-    || binding.metadataVersion !== maintainedBinding.metadataVersion
-    || binding.adapterSha256 !== maintainedBinding.adapterSha256) {
-    throw new Error(`[SCENE_PIN_FAIL] ${route} Scene binding schema or adapter authority is invalid`);
+  if (parsed.target !== DEFAULT_TARGET || parsed.sourceCandidate !== sourceCandidate) {
+    throw new Error("[SCENE_PIN_FAIL] Structured-source Scene pin target or source candidate mismatch");
   }
-  if (!isRecord(binding.node) || typeof binding.node.version !== "string"
-    || typeof binding.node.target !== "string" || typeof binding.node.sha256 !== "string"
-    || typeof binding.node.bytes !== "number") {
-    throw new Error("[SCENE_PIN_FAIL] Scene binding must contain a complete Node runtime identity");
+  const binding = parsed.scene;
+  if (!isRecord(binding) || binding.schema !== FRAMED_SCENE_BINDING) {
+    throw new Error(`[SCENE_PIN_FAIL] ${pinPath} does not contain a framed (dense) Scene binding`);
   }
-  if (binding.node.target !== DEFAULT_TARGET || binding.node.version !== maintainedBinding.node.version
-    || binding.node.sha256 !== maintainedBinding.node.sha256 || binding.node.bytes !== maintainedBinding.node.bytes) {
-    throw new Error("[SCENE_PIN_FAIL] Scene binding Node runtime does not match the maintained target authority");
+  try {
+    validateFramedSceneBinding(binding, sourceCandidate);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`[SCENE_PIN_FAIL] ${detail}`);
   }
-  if (!Array.isArray(binding.files) || binding.files.length === 0) {
-    throw new Error("[SCENE_PIN_FAIL] Scene binding must contain a non-empty file inventory");
-  }
-
-  if (route === "published-archive") {
-    if (binding.sha256 !== maintainedBinding.sha256 || binding.bytes !== maintainedBinding.bytes
-      || binding.sourceTreeDigest !== maintainedBinding.sourceTreeDigest
-      || binding.files.length !== maintainedBinding.files.length) {
-      throw new Error("[SCENE_PIN_FAIL] Published-archive Scene binding does not match the retained historical authority");
-    }
-    for (const [index, file] of binding.files.entries()) {
-      const maintainedFile = maintainedBinding.files[index];
-      if (file.path !== maintainedFile?.path || file.bytes !== maintainedFile?.bytes || file.sha256 !== maintainedFile?.sha256) {
-        throw new Error("[SCENE_PIN_FAIL] Published-archive Scene file authority differs from the retained protocol binding");
-      }
-    }
-  } else {
-    if (parsed.target !== DEFAULT_TARGET || parsed.sourceCandidate !== sourceCandidate) {
-      throw new Error("[SCENE_PIN_FAIL] Structured-source Scene pin target or source candidate mismatch");
-    }
-    if (binding.sourceIdentity !== sourceCandidate || binding.sourceTreeDigest !== sourceCandidate
-      || !Array.isArray(binding.inventory) || binding.inventory.length !== binding.files.length
-      || binding.fileCount !== binding.files.length) {
-      throw new Error("[SCENE_PIN_FAIL] Structured-source Scene receipt is incomplete or does not bind its candidate");
-    }
-    const totalBytes = binding.files.reduce((sum, file) => sum + file.bytes, 0);
-    const inventoryDigest = sha256Hex(binding.files.map(file => `${file.path}:${file.sha256}`).join("\n"));
-    if (binding.bytes !== totalBytes || binding.sha256 !== inventoryDigest) {
-      throw new Error("[SCENE_PIN_FAIL] Structured-source Scene receipt digest is inconsistent");
-    }
-    for (const [index, file] of binding.files.entries()) {
-      const inventoryFile = binding.inventory[index];
-      if (file.path !== inventoryFile?.path || file.bytes !== inventoryFile?.bytes || file.sha256 !== inventoryFile?.sha256) {
-        throw new Error("[SCENE_PIN_FAIL] Structured-source Scene receipt inventory differs from its file list");
-      }
-    }
-    if (binding.runtime?.version !== binding.node.version || binding.runtime?.target !== binding.node.target
-      || binding.runtime?.sha256 !== binding.node.sha256 || binding.runtime?.bytes !== binding.node.bytes) {
-      throw new Error("[SCENE_PIN_FAIL] Structured-source Scene runtime receipt does not match its Node identity");
-    }
-    try {
-      validateStructuredSceneBinding(binding, { sourceCandidate });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`[SCENE_PIN_FAIL] ${detail}`);
-    }
-  }
-  return { binding, route, sourceCandidate: route === "structured-source" ? (sourceCandidate ?? null) : null, pinSha256: sha256Hex(pinBytes), pinPath };
+  return {
+    binding: /** @type {SceneBinding} */ (binding), route: "structured-source", sourceCandidate,
+    pinSha256: sha256Hex(pinBytes), pinPath,
+  };
 }
 
 /**
@@ -374,14 +309,23 @@ async function verifyReleaseScenePayloads({ preparedPath, packedPath, nodePath }
  * @returns {Promise<SceneVerification>}
  */
 export async function verifyScenePayloads({ preparedPath, packedPath, nodePath, route, sourceCandidate, pinPath }) {
-  if (route === "published-archive" && pinPath === undefined && existsSync(releaseBindingPath(DEFAULT_TARGET))) {
+  if (route === "published-archive") {
+    if (pinPath !== undefined) {
+      throw new Error("[SCENE_PIN_FAIL] The archive Scene route is bound by the committed release binding alone");
+    }
+    if (!existsSync(releaseBindingPath(DEFAULT_TARGET))) {
+      throw new Error(`[SCENE_PIN_FAIL] No dense release Scene binding for ${DEFAULT_TARGET}`);
+    }
     return verifyReleaseScenePayloads({ preparedPath, packedPath, nodePath });
   }
-  const authority = await loadSceneBinding({
-    route,
+  const authority = await loadSourceSceneBinding({
     ...(sourceCandidate !== undefined ? { sourceCandidate } : {}),
     ...(pinPath !== undefined ? { pinPath } : {}),
   });
+  const node = await readFile(resolve(nodePath));
+  if (node.length !== authority.binding.node.bytes || sha256Hex(node) !== authority.binding.node.sha256) {
+    throw new Error("[SCENE_PIN_FAIL] Structured-source Scene runtime differs from the bound Node");
+  }
   const prepared = resolve(preparedPath);
   const packed = resolve(packedPath);
   const [preparedInventory, packedInventory] = await Promise.all([
@@ -391,12 +335,10 @@ export async function verifyScenePayloads({ preparedPath, packedPath, nodePath, 
   if (JSON.stringify(preparedInventory) !== JSON.stringify(packedInventory)) {
     throw new Error("Packed Scene payload differs from the prepared Scene payload.");
   }
-  const scenePrepareScript = join(STUDIO_ROOT, "tools/scene-prepare.mjs");
-  const { verifyScenePayload } = await import(pathToFileURL(scenePrepareScript).href);
   let receipt;
   try {
-    await verifyScenePayload(prepared, resolve(nodePath), authority.binding);
-    receipt = await verifyScenePayload(packed, resolve(nodePath), authority.binding);
+    await verifyFramedScenePayload(prepared, authority.binding, authority.sourceCandidate);
+    receipt = await verifyFramedScenePayload(packed, authority.binding, authority.sourceCandidate);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`[SCENE_BINDING_FAIL] ${authority.route} payload failed maintained verification: ${detail}`);
