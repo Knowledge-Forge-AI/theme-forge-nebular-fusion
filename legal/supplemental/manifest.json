@@ -522,7 +522,7 @@
     "packageSize": 1710,
     "packageSha256": "7d974348fef54fca2d76e0a96046e9acc84d298f5bd7abb54aca1850dc1b3a57",
     "lockSize": 229105,
-    "lockSha256": "ae73bbcbda28d9a9d9fcae85e26d51b7afc0c68a6bb6e1b92ee81b9fb0de8ff7"
+    "lockSha256": "fff109ac775a0cabf02abecdcbfe4776912ffe45931e3f50bc92a6cf5ff21fe1"
   },
   "frontendPackages": [
     {
