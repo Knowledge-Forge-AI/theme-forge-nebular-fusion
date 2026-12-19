@@ -34,7 +34,7 @@ export const EXPECTED_ARCHIVE_SHA256 =
   "1b9a859af40e9d6b56019431dee7fdf70e0ad8abad71ee40811268197e969d91" as const;
 
 export const EXPECTED_CONSUMER_LOCK_DIGEST =
-  "7c3c03ea0b02f2af883e411ba4500d7ef2951a7bd599e452d3bb91e23a8c9bbf" as const;
+  "c9a4abf502033fabac402839188e9bc149ef48d60f896d721f38ae44b6d1993c" as const;
 
 export const EXPECTED_FONT = Object.freeze({
   family: "Source Code Pro",
