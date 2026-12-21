@@ -21,6 +21,7 @@ export default defineConfig({
     globals: true,
     restoreMocks: true,
     testTimeout: 30000,
+    setupFiles: ["src/test/testing-library-setup.ts"],
     server: {
       deps: {
         external: [/src-tauri\/loom-payload/],
