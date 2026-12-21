@@ -40,7 +40,7 @@ Only these six lockfile entries change. Cargo accepts the lockfile with
 
 | Advisory | Package | Reached through | Clears when |
 | --- | --- | --- | --- |
-| GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate) | `css-what` 7.0.0 | Loom preview: Astro 7.4.7 → `svgo` 4.1.0 → `css-select` 6.0.0 | `svgo` releases a version on `css-what` ^8 and Astro takes it |
+| GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate) | `css-what` 7.0.0 | Loom preview (Astro 7.4.7) and gallery consumer fixture (Astro 7.5.2): Astro → `svgo` 4.1.0 → `css-select` 6.0.0 | `svgo` releases a version on `css-what` ^8 and Astro takes it |
 | RUSTSEC-2024-0429 (unsound warning) | `glib` 0.18.5 | Tauri's Linux GTK3 stack (`gtk` 0.18 via `tao`, `wry`, `muda`, `webkit2gtk`) | Tauri leaves GTK3; the fixed `glib` 0.20 exists only for GTK4 |
 | RUSTSEC-2026-0543 (unmaintained) | `chrono` 0.4.45 | transitive | no patched release; needs a replacement upstream |
 | RUSTSEC-2024-0370 (unmaintained) | `proc-macro-error` 1.0.4 | transitive | no patched release |
@@ -48,11 +48,12 @@ Only these six lockfile entries change. Cargo accepts the lockfile with
 
 The `css-what` advisories concern parsing and serializing untrusted CSS
 selectors. In the preview, `svgo` runs at build time on the preview's
-own SVGs, so the finding is not reachable from user input.
+own SVGs, so the finding is not reachable from user input. The gallery
+fixture is the same: it builds prebuilt scenario pages at preparation time.
 
 ## The npm audit TODO gate
 
-Both `npm audit` steps in CI now pass their report to
+The `npm audit` steps in CI pass their report to
 `tools/ci/npm-audit-gate.mjs`. It checks the report against
 `tools/ci/npm-audit-todo.json`, which lists the npm rows above with
 the advisory ID, package, severity, how it is reached and what clears it.
@@ -63,8 +64,10 @@ The gate fails when:
 - a listed advisory's severity changes, so it needs review again;
 - `npm audit` errors, or exits non-zero without reporting an advisory.
 
-An entry only tolerates its own advisory, package and audit scope (`root`
-or `loom-preview`). Each entry must name this ADR, and a test checks that
+An entry only tolerates its own advisory, package and audit scope (`root`,
+`loom-preview` or `gallery-fixture`). The `gallery-fixture` scope was
+added on 2026-12-21, when CI began auditing the gallery consumer fixture's
+lockfile. Each entry must name this ADR, and a test checks that
 the ADR mentions its advisory ID. Cargo audit already fails only on
 vulnerabilities, not on warnings, so it needs no list.
 
