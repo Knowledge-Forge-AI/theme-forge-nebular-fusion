@@ -22,8 +22,12 @@
 - Update the gallery consumer fixture's lockfile for the advisories an in-range
   update resolves: semver 7.8.6, Vite 8.4.4, Undici 8.14.1, sharp 0.35.6,
   devalue 5.9.4, Zod 4.6.7, source-map-js 1.3.0, postcss-selector-parser 6.1.6
-  and smol-toml 1.9.1. The fixture still pins Astro 7.3.1, which carries four
-  moderate advisories fixed in Astro 7.5.2.
+  and smol-toml 1.9.1.
+- Update the gallery consumer fixture from Astro 7.3.1 to 7.5.2 for four
+  moderate Astro advisories, and audit the fixture's lockfile in CI under a new
+  `gallery-fixture` scope of the npm audit TODO gate. Its three `css-what`
+  advisories have no upstream fix and are listed in ADR 0036, as in the Loom
+  preview.
 - Fix the illustration panel staying on "Loading illustration preview…" with
   its buttons disabled when a derivative was previewed right after choosing an
   illustration, before the panel had replaced its preview manager.

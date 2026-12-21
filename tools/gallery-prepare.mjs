@@ -1183,7 +1183,7 @@ export default defineConfig({
     verificationStatus: options.skipBrowser ? "built-not-browser-qualified" : "installed-build-and-sandbox-observed",
     fixtureLockDigest: EXPECTED_CONSUMER_LOCK_DIGEST,
     fixtureSourceInventory: (await computeDirectoryInventory(resolve(studioRoot, "gallery/fixtures/consumer"))).files,
-    fixturePackages: { astro: "7.3.1", starlight: "0.42.0" },
+    fixturePackages: { astro: "7.5.2", starlight: "0.42.0" },
     sandboxSecurity: {
       sandboxPolicy: "allow-scripts",
       opaqueOriginEnforced: options.skipBrowser ? null : true,
