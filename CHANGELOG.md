@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Raise Testing Library's `findBy`/`waitFor` wait from the 1 s default to 5 s
+  for the whole Vitest suite, so render-heavy Studio tests stop timing out
+  intermittently when every test file runs in parallel.
 - Remove the stock Scene route. The dense ("framed") worker is the only Scene
   worker: the JSON wire protocol, the stock adapter, its archive
   (`authenticated-inputs/scene-tarball/`), its binding
