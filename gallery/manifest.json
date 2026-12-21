@@ -2072,7 +2072,7 @@
       "code size and line height",
       "arbitrary local fonts"
     ],
-    "fixtureLockDigest": "c9a4abf502033fabac402839188e9bc149ef48d60f896d721f38ae44b6d1993c",
+    "fixtureLockDigest": "c957b67cebf16d4ef54e13d792db18273e871bdbd19fb899c17b1e0b950b6738",
     "loomArchiveDigest": "a1363ad628c2e9dc73c8a44f5d841d18ea44fd4d27217dbe4711b3a2e491aaf0"
   },
   "coverageSourceSha256": "0ea0b444c09ebcd0956ec208d6c74ebdedde4f884bbfb4cab0543a429323d5ec",
@@ -2133,17 +2133,17 @@
   "totalFiles": 193,
   "externalRequestsRejected": 0,
   "verificationStatus": "installed-build-and-sandbox-observed",
-  "fixtureLockDigest": "c9a4abf502033fabac402839188e9bc149ef48d60f896d721f38ae44b6d1993c",
+  "fixtureLockDigest": "c957b67cebf16d4ef54e13d792db18273e871bdbd19fb899c17b1e0b950b6738",
   "fixtureSourceInventory": [
     {
       "path": "package-lock.json",
-      "bytes": 205021,
-      "sha256": "c9a4abf502033fabac402839188e9bc149ef48d60f896d721f38ae44b6d1993c"
+      "bytes": 214964,
+      "sha256": "c957b67cebf16d4ef54e13d792db18273e871bdbd19fb899c17b1e0b950b6738"
     },
     {
       "path": "package.json",
       "bytes": 455,
-      "sha256": "c27163cad1f6d00b63602921e32e1d43b54f26d4be24db57032c2a5b2b631076"
+      "sha256": "d571adbc9d218dd444fba78e10aae2edc2245189f70122e706243da7647aa9ce"
     },
     {
       "path": "src/components/CatalogConsumerPageTitle.astro",
@@ -2222,7 +2222,7 @@
     }
   ],
   "fixturePackages": {
-    "astro": "7.3.1",
+    "astro": "7.5.2",
     "starlight": "0.42.0"
   },
   "sandboxSecurity": {
